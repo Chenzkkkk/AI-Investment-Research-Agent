@@ -63,12 +63,14 @@ def render_dashboard(data,key,root=None):
             st.markdown('#### '+item['label'])
             if len(annual)>1:
                 fig=go.Figure()
-                for col,color in [('营业收入','#77b6df'),('经营现金流','#54d6c3'),('归母净利润','#dfbb75')]:
+                for col,color in [('收入','#77b6df'),('经营现金流','#54d6c3'),('归母净利润','#dfbb75')]:
                     fig.add_bar(x=annual['报告期'].str[:4],y=annual[col]/1e8,name=col,marker_color=color)
-                fig.update_layout(template='plotly_dark',paper_bgcolor='rgba(0,0,0,0)',plot_bgcolor='rgba(0,0,0,0)',
+                from .visual_theme import dark_mode
+                fig.update_layout(template='plotly_dark' if dark_mode() else 'plotly_white',paper_bgcolor='rgba(0,0,0,0)',plot_bgcolor='rgba(0,0,0,0)',
                     height=370,xaxis_type='category',yaxis_title='亿元 · 完整年度',legend=dict(orientation='h',y=1.12),margin=dict(l=12,r=12,t=45,b=20))
                 st.plotly_chart(fig,width='stretch',key=key+'-finance-'+str(idx),config={'displayModeBar':False})
             st.caption('只比较完整年度；季度累计值在明细中单独呈现，不机械年化。经营现金流与归母利润口径不同。')
+            st.caption('收入系列采用已取得的营业收入或营业总收入，逐期口径见明细；口径变化不直接计算同比。')
             if item.get('coverage_note'): st.caption(str(item['coverage_note']))
             with st.expander('财报数据、质量诊断与估值计算'):
                 st.dataframe(frame,hide_index=True,width='stretch')
@@ -85,7 +87,7 @@ def render_dashboard(data,key,root=None):
                 rows=[]
                 for item in data['finances']:
                     row=financial_frame(item).set_index('报告期').loc[period].to_dict()
-                    rows.append({'公司':item['label'],**{k:(v/1e8 if pd.notna(v) else None) for k,v in row.items()}})
+                    rows.append({'公司':item['label'],**{k:(v if k=='收入口径' else v/1e8 if pd.notna(v) else None) for k,v in row.items() if k!='营业收入'}})
                 st.dataframe(pd.DataFrame(rows),width='stretch',hide_index=True); st.caption('单位：亿元；行业和合并范围仍需核验。')
             else: st.info('没有共同的完整年度，暂不并列比较。')
     else: st.info('本次研究未包含结构化财务快照。现有文字判断及原文依据保留在对应页签。')
@@ -103,6 +105,8 @@ def render_report(result,root):
     from .chat_ui import STATUS
     hero(title(result),'结论、数据与依据，在同一份研究中核对。','RESEARCH REPORT / SAVED SNAPSHOT')
     st.caption('生成于 '+str(result.get('created_at','未记录'))+' · '+str(result.get('model',''))+' · 已保存在本机')
+    from .report_data import completion_status
+    if completion_status(result)=='partial':st.warning('这份历史研究尚未完成全部阶段或最终校对，以下为保留的草稿；请查看更新后的完整报告。')
     with st.expander('原始研究问题'): st.write(result.get('question','未记录'))
     st.markdown('**研究摘要**'); st.write(summary(result.get('report',''),350))
     st.caption('摘要为正文节选；适用条件与风险以完整报告为准。')
@@ -112,6 +116,7 @@ def render_report(result,root):
         c=CoverageChecklist()
         c.items.update({x['factor']:{**c.items.get(x['factor'],{}),**{k:v for k,v in x.items() if k!='factor'}} for x in coverage['items']})
         coverage=c.observe(result.get('trace',[]))
+        result={**result,'research_coverage':coverage}
     items=coverage.get('items',[])
     sources=source_links(result); data=projections(result,root)
     if result.get('research_type')=='intelligence':
@@ -140,7 +145,8 @@ def render_report(result,root):
                     '发布时间':a.get('published'),'正文覆盖':a.get('coverage'),'原文':a['url']} for a in articles])
                 counts=frame['来源站点'].value_counts()
                 fig=go.Figure(go.Bar(x=counts.values,y=counts.index,orientation='h',marker_color='#77b6df'))
-                fig.update_layout(template='plotly_dark',height=320,xaxis_title='本轮取得材料数',
+                from .visual_theme import dark_mode
+                fig.update_layout(template='plotly_dark' if dark_mode() else 'plotly_white',height=320,xaxis_title='本轮取得材料数',
                     paper_bgcolor='rgba(0,0,0,0)',plot_bgcolor='rgba(0,0,0,0)',margin=dict(l=12,r=12,t=20,b=20))
                 st.plotly_chart(fig,width='stretch',key='intelligence-report-sources',config={'displayModeBar':False})
                 st.dataframe(frame,hide_index=True,width='stretch',column_config={'原文':st.column_config.LinkColumn('原文')})
@@ -178,20 +184,25 @@ def render_report(result,root):
 
 
 def render_library(settings):
-    hero('研究报告库','自动保存研究结论与证据。支持按问题检索、收藏、历史回看与报告导出。','LOCAL RESEARCH LIBRARY')
+    hero('研究报告库','按研究类型归档，保留结论、证据、图表与导出记录。','LOCAL RESEARCH LIBRARY')
     store=ResearchStore(settings.root); favorites=set(store.setting('favorite_reports',[]))
     records=catalog(settings.root)
+    labels={'all':'全部报告','ashare':'股票投资分析','intelligence':'前沿情报分析'}
+    counts={key:sum(key=='all' or r['category']==key for r in records) for key in labels}
+    category=st.radio('报告分类',list(labels),format_func=lambda k:f"{labels[k]} · {counts[k]}",
+        horizontal=True,label_visibility='collapsed',key='report-category')
+    scoped=[r for r in records if category=='all' or r['category']==category]
     a,b=st.columns([3,1])
-    with a: query=st.text_input('搜索历史研究',placeholder='公司、行业，或当时提出的问题…')
+    with a: query=st.text_input('搜索历史研究',placeholder='在当前分类中搜索公司、行业或研究问题…')
     with b: only=st.toggle('只看收藏')
-    selected=[r for r in records if query.casefold() in (r['title']+r['summary']).casefold() and (not only or r['kind']+':'+r['id'] in favorites)]
-    st.caption(f'本机共 {len(records)} 份报告 · 当前匹配 {len(selected)} 份。自动保存不等于云备份；请保留本地 data 目录。')
-    if not selected: st.info('还没有符合条件的报告。完成研究后会自动出现在这里。'); return
-    page=st.number_input('页码',min_value=1,max_value=max(1,(len(selected)+11)//12),step=1)
+    selected=[r for r in scoped if query.casefold() in (r['title']+r['summary']).casefold() and (not only or r['kind']+':'+r['id'] in favorites)]
+    st.caption(f'本机共 {len(records)} 份报告 · {labels[category]} {len(scoped)} 份 · 当前匹配 {len(selected)} 份。自动保存不等于云备份；请保留本地 data 目录。')
+    if not selected: st.info('这个分类下还没有符合条件的报告。完成相应研究后会自动归档到这里。'); return
+    page=st.number_input('页码',min_value=1,max_value=max(1,(len(selected)+11)//12),step=1,key='report-page-'+category)
     for r in selected[(page-1)*12:page*12]:
         ident=r['kind']+':'+r['id']
         with st.container(border=True):
-            st.markdown('#### '+title({'question':r['title']})); st.caption(r['date']+' · '+('对话研究' if r['kind']=='report' else '联合研究'))
+            st.markdown('#### '+title({'question':r['title']})); st.caption(r['date']+' · '+labels[r['category']])
             st.write(r['summary'])
             a,b=st.columns([3,1])
             with a: st.link_button('阅读完整报告 ↗','?'+r['kind']+'='+r['id'],width='stretch')

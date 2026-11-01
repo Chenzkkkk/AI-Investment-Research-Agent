@@ -65,7 +65,9 @@ def candidates(payload,topic,limit=150):
         industry=str(row.get('申万行业分类') or row.get('所属行业') or row.get('行业') or row.get('东财行业总分类') or '')
         reason=None
         literal_scope=re.sub(r'A股|行业|板块|研究|分析|机会|投资|建议','',topic).strip()
-        thematic=any(x in topic.lower() for x in ('ai','人工智能','机器人','前沿科技'))
+        thematic=any(x in topic.lower() for x in ('ai','人工智能','机器人','科技'))
+        if topic=='科技' and not re.search('电子|半导体|计算机|软件|通信|自动化|仪器|信息技术|互联网|光学',industry):
+            reason='宽泛科技研究不将普通机械或未确认行业自动视作科技公司'
         if not thematic and re.fullmatch(r'[\u4e00-\u9fff]{2,8}',literal_scope) and literal_scope not in industry:
             reason='未确认属于所请求行业分类'
         if re.search('ST|退',name,re.I) or row.get('ST股票')=='是' or row.get('退市股(退市整理期)')=='是': reason='ST或退市风险排除'
@@ -132,7 +134,9 @@ def normalize_financials(records,asset,cutoff):
     data['limits'][0]='披露日来自东方财富公开财报结构化记录，已按截止日过滤；并非交易所逐项核验或历史版本数据库。'
     return data
 
-def rank_candidates(assets,financials,cutoff,style):
+def rank_candidates(assets,financials,cutoff,style,constraints=None):
+    from .research_request import price_reason
+    constraints=constraints or {}
     profile=PROFILES[style]; rows=[]
     for asset in assets:
         raw=asset['screen_row']; periods=financials.get(asset['code'],{}).get('periods',[])
@@ -141,8 +145,11 @@ def rank_candidates(assets,financials,cutoff,style):
         income_growth=derived.get(income_basis+'_yoy_pct')
         price,price_key=metric(raw,[r'最新价',r'收盘价']); amount,amount_key=metric(raw,['成交额'])
         pe,pe_key=metric(raw,[r'市盈率.*TTM',r'PE.*TTM']); momentum,momentum_key=metric(raw,[r'20.*涨跌幅',r'近一月.*涨跌幅',r'近1月.*涨跌幅',r'区间涨跌幅'])
+        pb,pb_key=metric(raw,[r'市净率',r'PB.*MRQ'])
         as_of=observation_date(price_key)
         reasons=[]
+        constraint_reason=price_reason(price,constraints)
+        if constraint_reason:reasons.append(constraint_reason)
         for k in CORE:
             if k=='revenue' and values.get('total_operating_income') is not None: continue
             if values.get(k) is None: reasons.append('缺少'+FIELDS[k][0])
@@ -168,7 +175,7 @@ def rank_candidates(assets,financials,cutoff,style):
         quality=(values.get('roe_pct',0) or 0)+max(-2,min(2,cash or 0))*5-(derived.get('debt_to_assets_pct',0) or 0)*.1
         growth=((income_growth or 0)+(derived.get('profit_ex_items_yoy_pct') or 0))/2
         rows.append({'code':asset['code'],'name':asset['name'],'segment':asset['segment'],'period':latest.get('period'),
-            'published_at':latest.get('published_at'),'as_of':as_of,'price':price,'pe_ttm':pe,'amount_cny':amount,
+            'published_at':latest.get('published_at'),'as_of':as_of,'price':price,'pe_ttm':pe,'pb_mrq':pb if observation_date(pb_key)==as_of else None,'amount_cny':amount,
             'revenue_yoy_pct':derived.get('revenue_yoy_pct'),'profit_ex_items_yoy_pct':derived.get('profit_ex_items_yoy_pct'),
             'income_growth_yoy_pct':income_growth,'income_growth_basis':FIELDS[income_basis][0],
             'roe_pct':values.get('roe_pct'),'operating_cashflow_cny':values.get('operating_cashflow'),'return20_pct':momentum,
@@ -190,7 +197,9 @@ def rank_candidates(assets,financials,cutoff,style):
         row['score']=round(sum(components[k]*w for k,w in profile['weights'].items()),2)
     return sorted(rows,key=lambda r:(not r['eligible'],-(r['score'] or 0),r['code']))
 
-async def screen_sector(settings,service,topic,cutoff,progress=None):
+async def screen_sector(settings,service,topic,cutoff,progress=None,constraints=None):
+    from .research_request import price_reason
+    constraints=constraints or {}
     if date.fromisoformat(cutoff)!=date.fromisoformat(now()[:10]):
         raise DataError('SCREEN_ASOF','行业筛选使用当前成分与行情；历史日期请指定股票研究，不能把当前股票池当作历史成分。')
     style=settings.investment_style
@@ -198,6 +207,7 @@ async def screen_sector(settings,service,topic,cutoff,progress=None):
     limit=settings.research_pool_limit
     scope=topic
     query=f'当前A股{scope}全部成分股，最多{limit}只，按股票代码排序，剔除ST和退市。返回代码、名称、申万行业分类、最新价及日期、成交额、PE(TTM)、近20个交易日涨跌幅。不预先按估值或涨幅选出少量股票。'
+    if constraints.get('price_max') is not None:query+=f"用户要求股价不超过{constraints['price_max']:g}元；保留价格与日期用于程序验证。"
     from .public_screen import public_sector_pool
     attempts=[]
     if settings.enable_miaoxiang:
@@ -215,7 +225,8 @@ async def screen_sector(settings,service,topic,cutoff,progress=None):
     assets,rejected=candidates(result.data,topic,limit)
     if not assets: raise DataError('SECTOR_POOL_EMPTY','未取得可核对代码、名称和行业的股票池。')
     if progress: progress(f'已取得{len(assets)}只候选；分批读取公开利润表、资产负债表、现金流量表')
-    records,requests=await public_financials(service,assets,cutoff)
+    financial_assets=[a for a in assets if not price_reason(metric(a['screen_row'],[r'最新价',r'收盘价'])[0],constraints)]
+    records,requests=await public_financials(service,financial_assets,cutoff)
     financials={a['code']:normalize_financials(records.get(a['code'],[]),a,cutoff) for a in assets}
     # MCP enriches known securities in bounded batches; narrow indicators avoid oversized answers.
     for offset in (range(0,len(assets),40) if settings.enable_miaoxiang and result.source!='public_sector_screen' else []):
@@ -240,9 +251,9 @@ async def screen_sector(settings,service,topic,cutoff,progress=None):
                             label=str(row[0])
                             if '涨跌幅' in label: label='近20日涨跌幅'
                             asset['screen_row'][label+' '+cutoff]=row[index]
-    ranked=rank_candidates(assets,financials,cutoff,style)
+    ranked=rank_candidates(assets,financials,cutoff,style,constraints)
     selected=[r['code'] for r in ranked if r['eligible']][:settings.research_top_n]
-    audit={'topic':topic,'cutoff':cutoff,'profile':{'id':style,**PROFILES[style]},'candidate_count':len(assets),
+    audit={'topic':topic,'cutoff':cutoff,'constraints':constraints,'price_qualified_count':len(financial_assets),'profile':{'id':style,**PROFILES[style]},'candidate_count':len(assets),
         'supplier_total':result.data.get('total_rows') if isinstance(result.data,dict) else None,
         'pool_coverage':result.data.get('coverage') if isinstance(result.data,dict) else None,
         'pool_limit':limit,'eligible_count':sum(r['eligible'] for r in ranked),'selected_codes':selected,

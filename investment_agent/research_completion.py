@@ -138,7 +138,9 @@ async def required_company_steps(agent,progress=None):
     if not company or not company.get('code') or not company.get('name'):return []
     code,name=company['code'],company['name']; added=[]
     from .professional_skills import BASE_FACTORS
-    for skill in ('technical-analysis','business-industry','macro-policy','governance'):
+    skills=['technical-analysis','business-industry','macro-policy','governance']
+    if re.search(r'科技|AI|人工智能|算力|半导体|机器人|商业化',agent.question,re.I):skills.insert(1,'filing-business-evidence')
+    for skill in skills:
         if any(t.get('tool')=='execute_professional_skill' and t.get('arguments',{}).get('name')==skill for t in agent.trace):continue
         args={'name':skill,'inputs':{'code':code,'name':name,'query':name}}
         if progress:progress('正在完成必需检查：'+stage_label('execute_professional_skill',args))
@@ -153,7 +155,7 @@ async def required_company_steps(agent,progress=None):
     if not any(t.get('tool')=='research_perspective' and t.get('arguments',{}).get('role')=='bear' for t in agent.trace):
         from .research_runtime import ACTIVE_BUDGET
         budget=ACTIVE_BUDGET.get()
-        if budget is None or (budget.model_calls<budget.max_model_calls-3 and budget.input_tokens<budget.input_limit*.55 and budget.output_tokens<budget.output_limit*.55):
+        if budget is None or budget.unlimited_model_usage or (budget.model_calls<budget.max_model_calls-3 and budget.input_tokens<budget.input_limit*.55 and budget.output_tokens<budget.output_limit*.55):
             refs=[t['id'] for t in agent.trace if t.get('result',{}).get('ok') is True and t.get('result',{}).get('source') not in ('research_method','coverage_audit')][-8:]
             if refs:
                 args={'role':'bear','evidence_ids':refs,'question':name+'：识别财务质量、治理、竞争、现金流和估值假设的反证，材料未提供的风险只能标未知，不得编造负面事实。'}

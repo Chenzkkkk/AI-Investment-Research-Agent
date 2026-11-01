@@ -40,6 +40,12 @@ TOOLS = [
                 'deposit_categories':{'type':'array','uniqueItems':True,'items':{'type':'string','enum':['deposits_current','deposits_maturing','deposits_long']},'description':'明确选择加回的已披露存款类别；不选择的类别不参与估值，空数组表示不加回。'},
                 'basis':STRING,'valuation_date':STRING,'cashflow_excludes_nonoperating':{'type':'boolean'}},
                 'required':['operating_cash_reserve','deposit_recovery','deposit_categories','minority_multiple','additional_claims','share_dilution','margin_required','basis','valuation_date','cashflow_excludes_nonoperating'],'additionalProperties':False}},['code','name']),
+    tool('ifind_research','调用iFinD只读专业数据增强A股研究。可查询实时行情/技术、历史行情、公司资料、三表、六类财务指标、业务分部、盈利预测、股东和公告。报告期须为已披露期间；预测是卖方一致预期而非事实。每次最多3只，失败不补造。',{
+        'ticker':STRING,'operation':{'type':'string','enum':['quote','realtime_tech','history','info','financial_index','statements','business','forecast','holders','announcements']},
+        'start_date':STRING,'end_date':STRING,'report_date':STRING,'request_time':STRING,
+        'statement':{'type':'string','enum':['all','balance_sheet','income_statement','cash_flow','bs','is','cf','bs,is,cf']},
+        'category':{'type':'string','enum':['capital_structure','liquidity','efficiency','profitability','growth','cash_coverage']},
+        'interval':{'type':'string','enum':['D','W','M','Q','Y']},'adjust':{'type':'string','enum':['forward','backward','none']}},['ticker','operation']),
     tool("search_intelligence", "只读检索本机前沿情报库，覆盖政策、科技、产品、产业、公司、创业与社会。先用简短关键词；无结果可空查询查看覆盖。不触发采集。as_of按当时本库可见版本读取。", {
         "query":STRING,"filters":{"type":"object","properties":{"domain":STRING,"region":STRING,"tier":STRING,"since":STRING},"additionalProperties":False},"as_of":STRING},[]),
     tool("get_intelligence_event", "只读获取情报事件的原文证据、人物原话、版本变化、冲突及模型推断。event_id从检索结果或用户指定获得。", {"event_id":STRING,"as_of":STRING},["event_id"]),
@@ -76,7 +82,7 @@ TOOLS = [
         "name": {"type": "string", "enum": sorted(MCP_TOOLS)}, "query": STRING}, ["name", "query"]),
     tool("stock_data", "查询单只A股真实行情/基本面/历史数据；先识别代码。auto会按授权选择来源，避免重复。", {
         "code": STRING, "kind": {"type": "string", "enum": ["quote", "fundamentals", "history"]},
-        "source": {"type": "string", "enum": ["auto", "miaoxiang", "choice", "public"]}, "query": STRING}, ["code", "kind"]),
+        "source": {"type": "string", "enum": ["auto", "miaoxiang", "choice", "ifind", "public"]}, "query": STRING}, ["code", "kind"]),
     tool("run_skill", "运行已审核的妙想基本面、技术、可比公司、筛选Skill；财报点评和行业研究使用MCP等价数据路线。基本面输入必须明确财务/估值意图，stock_name为单只A股中文名。", {
         "name": {"type": "string", "enum": ["stock-fundamental-analysis", "mx-stocks-screener", "stock-technical-analysis", "comparable-company-analysis", "stock-earnings-review", "industry-deep-research"]},
         "query": STRING, "stock_name": STRING}, ["name", "query"]),
@@ -87,8 +93,8 @@ TOOLS = [
         "limit": {"type": "integer", "minimum": 1, "maximum": 5}}, []),
     tool("research_news", "获取资讯或公司公告；妙想不可用时查公开入口与本地情报。公司问题提供code和name以核查官方公告。", {"query": STRING, "notices": {"type": "boolean"},"code":STRING,"name":STRING}, ["query"]),
     tool("compare_data", "明确查询多个来源进行比较。关闭/失败来源如实列出，仅相同时间/单位/口径才能认定冲突。", {
-        "code": STRING, "sources": {"type": "array", "items": {"type": "string", "enum": ["miaoxiang", "choice", "public"]},
-                                    "minItems": 2, "maxItems": 3, "uniqueItems": True}}, ["code", "sources"]),
+        "code": STRING, "sources": {"type": "array", "items": {"type": "string", "enum": ["miaoxiang", "choice", "ifind", "public"]},
+                                    "minItems": 2, "maxItems": 4, "uniqueItems": True}}, ["code", "sources"]),
     tool("choice_research", "仅Choice已授权并启用时使用。只读日历、单股新闻、单股正收盘价筛选、指定报告期合并利润表或宏观数据；宏观ID须先由官方检索入库。", {
         "operation": {"type": "string", "enum": ["calendar", "news", "screen", "report", "macro", "usage"]},
         "code": STRING, "start": STRING, "end": STRING, "report_date": STRING, "indicator": STRING}, ["operation"]),
@@ -107,9 +113,21 @@ class DeepSeekClient:
     async def complete(self, messages: list[dict], allow_tools=True, output_cap=None, allowed_tools=None, reasoning_effort=None) -> tuple[dict, dict]:
         if not self.settings.deepseek_key:
             raise DataError("MISSING_DEEPSEEK_KEY", "未配置 DeepSeek API Key。")
+        try:
+            from urllib.parse import urlsplit
+            base=self.settings.deepseek_url.strip().rstrip('/')
+            parsed=urlsplit(base)
+            parsed.port  # Validate bracketed hosts and numeric port ranges before HTTPX.
+            url=httpx.URL(base)
+            if url.scheme not in ('http','https') or not url.host or url.userinfo or url.query or url.fragment or any(c.isspace() for c in base):
+                raise ValueError('Invalid model endpoint')
+            endpoint=base+'/chat/completions'
+        except (httpx.InvalidURL,ValueError):
+            raise DataError('DEEPSEEK_INVALID_URL','模型连接地址无效，请检查本地 DEEPSEEK_BASE_URL（需完整 http/https 地址，不含账号、密钥或查询参数）。') from None
         from .research_runtime import ACTIVE_BUDGET
         budget=ACTIVE_BUDGET.get()
         available_tools=[t for t in TOOLS if (self.settings.enable_choice or t['function']['name']!='choice_research')
+            and (self.settings.enable_ifind or t['function']['name']!='ifind_research')
             and (self.settings.account_context_key or t['function']['name']!='official_account_summary')
             and (self.settings.enable_miaoxiang or t['function']['name'] not in ('run_skill','miaoxiang_query','screen_stocks'))] if allow_tools else []
         if allowed_tools is not None:
@@ -123,9 +141,19 @@ class DeepSeekClient:
                 "thinking": {"type": "enabled"}, "reasoning_effort": effort, "stream": False}
         if allow_tools:
             body['tools']=available_tools
-        async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=15)) as client:
-            r = await client.post(self.settings.deepseek_url + "/chat/completions", json=body,
-                headers={"Authorization": "Bearer " + self.settings.deepseek_key})
+        # Match the other providers: do not inherit malformed Windows registry proxies.
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=15),trust_env=False) as client:
+                for attempt in range(2):
+                    if budget and budget.cancelled and budget.cancelled():raise DataError('TASK_CANCELLED','已停止后续模型请求，证据已保存。')
+                    try:
+                        r = await client.post(endpoint, json=body,
+                            headers={"Authorization": "Bearer " + self.settings.deepseek_key})
+                        break
+                    except (httpx.ConnectTimeout,httpx.ConnectError):
+                        if attempt:raise
+        except httpx.InvalidURL:
+            raise DataError('DEEPSEEK_INVALID_URL','模型请求地址解析失败，请检查本地模型连接配置；研究进度已保留。') from None
         if r.status_code != 200:
             raise DataError("DEEPSEEK_HTTP_" + str(r.status_code), f"DeepSeek 请求失败 HTTP {r.status_code}；未自动重试。")
         data = r.json()
@@ -152,6 +180,7 @@ class ResearchAgent:
         self.checkpoint_callback=None
         self.initial_graph_state=None
         self.financial_snapshots={}
+        self.joint_results={}
 
     async def financial_data(self,code,name,assumptions=None,bridge_policy=None):
         from .financial_model import research_financials,dcf_scenarios
@@ -216,20 +245,31 @@ class ResearchAgent:
         if name in {"search_intelligence","get_intelligence_event","get_topic_brief"}:
             from .intelligence.service import IntelligenceService
             return getattr(IntelligenceService(self.settings.root),name)(**args)
+        if name == 'ifind_research':
+            params={k:v for k,v in args.items() if k not in ('ticker','operation') and v}
+            return (await self.service.fetch('ifind',args,
+                lambda:self.service.ifind.request(args['operation'],args['ticker'],**params),
+                45 if args['operation'] in ('quote','realtime_tech') else 900)).dict()
         if name == 'financial_model':
             data=await self.financial_data(**args)
             return {'ok':bool(data['analysis']['rows']),'source':'public_statements+python_financial_models','data':data}
         if name == "joint_stock_research":
             from .ashare_research import run_research
+            from .research_request import normalize_topic
             assets=args.get('assets') or []
             if assets and not any(
                     a['code'][:6] in self.question or a['name'] in self.question for a in assets):
                 assets=[]
+            topic=normalize_topic(self.question,args['topic'])
+            key=json.dumps([topic,assets,args.get('cutoff') or now()[:10]],sort_keys=True,ensure_ascii=False)
+            if key in self.joint_results:return self.joint_results[key]
             outcome=await run_research(self.settings,assets,args.get('cutoff') or now()[:10],self.progress,
-                args['topic'],service=self.service,question=self.question,user_context=self.user_context)
-            return {'ok':bool(outcome['reports']),'source':'joint_ashare_research',
+                topic,service=self.service,question=self.question,user_context=self.user_context)
+            response={'ok':outcome.get('status') in ('completed','no_candidates'),'source':'joint_ashare_research',
                     'data_time':args.get('cutoff') or now()[:10], 'data':outcome,
                     'metadata':{'artifacts':[outcome['report_file']]}}
+            self.joint_results[key]=response
+            return response
         if name == "read_joint_research":
             directory=self.settings.root/'data/ashare/runs'
             run_id=args.get('run_id')
@@ -326,7 +366,7 @@ class ResearchAgent:
             raise DataError("INVALID_QUESTION", "问题需非空且不超过8000字符。")
         self.question=question
         self.progress=progress
-        status = f"妙想={self.settings.enable_miaoxiang}；Choice={self.settings.enable_choice}；公开数据={self.settings.enable_public}"
+        status = f"妙想={self.settings.enable_miaoxiang}；Choice={self.settings.enable_choice}；iFinD={self.settings.enable_ifind}；公开数据={self.settings.enable_public}"
         system = (f"你是独立运行的前沿情报与A股投资研究助手，由DeepSeek驱动。当前北京时间{now()}。数据源状态：{status}。\n"
             "必须先调用金融工具再回答当前行情/财务/资讯问题；禁止用记忆补造数字、报告期或数据来源。"
             "股票代码必须确认，不确定时向用户澄清。默认不要重复查询多来源，用户要求对比时才用compare_data。"
@@ -335,7 +375,8 @@ class ResearchAgent:
             "公司深度研究先professional_catalog和professional_method，按问题动态调用专业Skills；行业选股可以joint_stock_research构建候选池和深入研究。仅问行情使用轻量查询。"
             "模糊行业机会问题直接joint_stock_research，留空assets执行大范围行业筛选；禁止自行选择三只样本。投资偏好以本轮网页设置为准，不要为已选择的期限反复追问。"
             "明确股票填已确认代码与中文名；可用stock_data核对名称。其他行业应建立有出处的候选池，不能用少数熟悉公司冒充行业筛选。"
-            "妙想为可选增强；不可用时使用公开数据。联合研究可按证据缺口继续补查，不把已有多角色意见当作完整专业分析。"
+            "妙想和iFinD为可选增强；不可用时使用公开数据。iFinD适合补查业务分部、六类财务指标、股东、公告与一致预期，但只按证据缺口调用，不要为每家公司机械请求全部接口。预测须标明预期属性及查询时点。"
+            "联合研究可按证据缺口继续补查，不把已有多角色意见当作完整专业分析。"
             "追问上次分析可以read_joint_research，历史资料不能冒充新行情；不改变用户的研究标的。"
             "标准化三年盈利/估值/流动性选股用screen_stocks；其他条件用run_skill(mx-stocks-screener)。"
             "选股先列出具体可验证阈值和年份；未通过Python校验的候选必须标未核验，不宣称达标。"
@@ -369,6 +410,9 @@ class ResearchAgent:
                        "MANUAL_IMPORT_ONLY、CONNECTED_UNVERIFIED、SYNC_STALE或无快照时，明确未完成当前同账户同步，禁止给出可执行买入数量。"
                        "策略本金不是入金。建议受Python返回的maximum_additional与策略剩余额度限制；unavailable时不猜测额度。"
                        "所有买卖由本人在官方界面完成，不能执行、撤销或写回交易。")
+        from .research_harness import plan, guidance
+        execution_contract=plan(question)
+        system+=guidance(execution_contract)
         messages = [{"role": "system", "content": system}]
         history_summary = []
         for previous in (history or [])[-6:]:
@@ -448,12 +492,24 @@ class ResearchAgent:
         output = {"question": safe(question, (self.settings.deepseek_key, self.settings.mcp_key, self.settings.skills_key)), "report": report, "model": self.settings.model,
                   "thinking_enabled": True, "reasoning_effort": self.settings.reasoning_effort, "created_at": now(),
                   "trace": self.trace, "data_calls": self.service.calls, "usage": usage,
-                  "provider_errors": self.service.errors, "research_coverage": self.coverage.summary()}
+                  "provider_errors": self.service.errors, "research_coverage": self.coverage.summary(),
+                  "research_mode": self.settings.research_mode}
+        joint=[t['result'].get('data') for t in self.trace if t.get('tool')=='joint_stock_research' and isinstance(t['result'].get('data'),dict)]
+        if joint:
+            output['status']='completed' if any(d.get('status') in ('completed','no_candidates') for d in joint) else 'partial'
+        from .report_data import research_category
+        output['research_type']=research_category(output)
+        from .research_harness import audit_execution
+        output['execution_contract']=execution_contract
+        output['harness_audit']=audit_execution(self.trace,execution_contract)
         from .research_completion import process_log
         output['research_process']=process_log(self.trace)
         output['budget_usage']=budget_usage
         output['review_status']=review_status
         output['report_review']=getattr(self,'report_review',None)
+        if not output['report_review'] and joint and joint[-1].get('report_review'):
+            output['report_review']=joint[-1]['report_review']
+            output['review_status']='model_evidence_review_completed'
         from .research_completion import financial_payload
         if re.search('深度|价值投资|完整报告',question) and any(financial_payload(t) is not None for t in self.trace):
             required=['financial','market']+(['valuation'] if re.search('估值|安全边际|每股|价值投资',question) else [])

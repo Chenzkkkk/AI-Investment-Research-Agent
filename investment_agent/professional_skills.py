@@ -52,6 +52,12 @@ SPECS=[
  SkillSpec('counter-evidence','反证与行为偏差','职业伦理','workflow','针对核心投资假设寻找矛盾和失效条件；检查确认偏差与幸存者偏差。','query,as_of可选',('独立证据','替代解释','证据缺失不是负面事实','可观察失效条件')),
  SkillSpec('technical-analysis','技术与量价','数量方法','data','复用真实历史快照和确定性指标；收益评价需交易日与复权一致。','code,name可选',('价格日期','复权口径','停牌/流动性','量价不等于资金流')),
 ]
+SPECS += [
+ SkillSpec('filing-business-evidence','财报业务原文补读','公司研究','data','按发行人官方索引补读最近两份报告的业务关键词上下文。','code,name,terms可选',('发行人匹配','原始披露日期','出货和收入区别','有限摘录边界')),
+ SkillSpec('market-sizing','市场规模与商业化情景','产业研究','calculation','以明确市场边界执行双路径TAM/SAM/SOM情景，拒绝重复计数。','metadata,top_down,bottom_up,scenarios；先读取方法和合成输入示例',('分母与口径','来源与假设','重复计数','双路径差异'),('https://github.com/K-Dense-AI/scientific-agent-skills',)),
+ SkillSpec('research-hypotheses','竞争假设与反证设计','产业研究','workflow','取得主题证据，区分观察与候选解释，明确可观察的反证条件。','query,code/name/as_of可选',('替代解释','因果限制','观察期限','未知保留'),('https://github.com/K-Dense-AI/scientific-agent-skills',)),
+ SkillSpec('evidence-audit','证据结构审计','研究质量','calculation','检查引用完整性、未来日期及推断条件；不自动证明事实为真。','as_of,sources:[id,url,published],claims:[id,text,type,refs,conditions?]',('引用编号','时间边界','事实推断分离','条件声明')),
+]
 SPECS=[replace(s,status='limited') if s.kind=='workflow' else s for s in SPECS]
 REGISTRY={s.name:s for s in SPECS}
 
@@ -66,6 +72,7 @@ def method(name):
     path=Path(__file__).parent/'skill_methods'/name/'SKILL.md'
     from .china_rules import applicable_rules
     return {**asdict(spec),'instructions':path.read_text(encoding='utf-8') if path.exists() else spec.description,
+            'input_example':json.loads((path.parent/'example.synthetic.json').read_text(encoding='utf-8')) if name=='market-sizing' else None,
             'china_method_sources':applicable_rules(now()[:10]) if name in ('macro-policy','financial-quality','governance','technical-analysis') else None}
 
 
@@ -81,11 +88,29 @@ class CoverageChecklist:
 
     def observe(self, trace):
         """Execution is derived from actual payloads, never from model promises."""
-        mapping={'business-industry':'business','macro-policy':'policy','governance':'governance',
+        mapping={'business-industry':'business','filing-business-evidence':'business','macro-policy':'policy','governance':'governance',
                  'counter-evidence':'counter','technical-analysis':'market','financial-quality':'financial','valuation':'valuation'}
         for entry in trace:
             result=entry.get('result',{}); data=result.get('data') or {}
             if not isinstance(data,dict): continue
+            if entry.get('tool')=='joint_stock_research' and data.get('status') in ('completed','partial'):
+                reports=data.get('reports',{});coverage=data.get('coverage',[]);sources=data.get('source_statuses',[])
+                available=lambda dimension:any(r.get('dimension')==dimension and str(r.get('status','')).startswith('available') for r in coverage)
+                observed={}
+                if available('fundamental'):observed['financial']=('calculated','联合研究已取得结构化三表并计算财务指标；期间、附注核验和缺口见报告。')
+                if available('technical'):observed['market']=('calculated','联合研究已取得日线并计算量价指标；不等于策略收益已验证。')
+                if reports.get('fundamentals'):observed['valuation']=('retrieved','已取得并比较估值依据；相对估值解释不等于已完成内在价值与每股目标价建模。')
+                if any(r.get('status')=='body_retrieved' for r in sources):observed['business']=('retrieved','已读取公司公开披露；业务、商业化和财务兑现的解释与限制见正文。')
+                if any(r.get('source')=='official_policy' and r.get('status')=='body_retrieved' for r in sources):observed['policy']=('retrieved','已取得政策原文；传导条件见正文。')
+                elif reports.get('events'):observed['policy']=('missing','公告和政策调查已执行，但未取得直接适用的政策原文，不将公司公告视为政策证明。')
+                if any(r.get('status')=='available' and r.get('source')=='cninfo' for r in sources):observed['governance']=('retrieved','已取得公司公告索引；具体事项是否核查全文见事件阶段，不以标题证明全部治理风险。')
+                if reports.get('bear'):observed['counter']=('retrieved','已完成基于本轮材料的反方论证，风险和失效条件见报告；模型观点仍需持续验证。')
+                for factor,(status,claim) in observed.items():
+                    current=self.items[factor]
+                    if current['status'] in ('checked','conflict'):continue
+                    if status=='missing' and current['status'] in ('calculated','retrieved'):continue
+                    self.items[factor]={**current,'status':status,'claim':claim,'evidence_ids':list(dict.fromkeys(current['evidence_ids']+[entry['id']]))}
+                continue
             tool=entry.get('tool'); skill=data.get('skill') or entry.get('arguments',{}).get('name')
             payload=data.get('data',{}) if data.get('skill') else data
             factor='financial' if tool=='financial_model' else mapping.get(skill) if tool=='execute_professional_skill' else 'market' if tool in ('load_history','analyze_factors') else 'counter' if tool=='research_perspective' and entry.get('arguments',{}).get('role') in ('bear','review') else None
@@ -153,7 +178,22 @@ async def execute(agent, name, inputs):
     spec=REGISTRY.get(name)
     if not spec: raise DataError('SKILL_UNKNOWN','只能调用已注册的专业Skills。')
     sources=[]; issues=[]; assumptions={}
-    if name=='financial-quality':
+    if len(json.dumps(inputs,ensure_ascii=False,default=str).encode('utf-8'))>200000:
+        raise DataError('SKILL_INPUT_SIZE','专业技能输入过大，请缩小范围。')
+    if name=='filing-business-evidence':
+        from .filing_business import research
+        data=await research(agent,inputs)
+        sources=collect_sources(data)
+    elif name=='market-sizing':
+        import importlib
+        calculator=importlib.import_module('.skill_methods.market-sizing.vendor.calculate_market_sizing',package='investment_agent')
+        try: data=calculator.calculate(inputs)
+        except ValueError as exc: raise DataError('MARKET_SIZING_INPUT',str(exc)) from None
+        assumptions={'classification':'conditional_scenarios','source_truth_verified':False}
+    elif name=='evidence-audit':
+        from .research_harness import evidence_audit
+        data=evidence_audit(inputs)
+    elif name=='financial-quality':
         data=await agent.financial_data(inputs['code'],inputs['name'])
         sources=collect_sources(data)
         issues=[{'type':'document_coverage','status':d.get('status'),'conflicts':d.get('conflicts',[]),'limits':d.get('limits',[])} for d in data.get('document_analysis',[])]

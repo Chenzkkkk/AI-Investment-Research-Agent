@@ -170,7 +170,7 @@ def report_markdown(packet: dict, result: dict) -> str:
         '## 结论与建议',review_text(result.get('reports',{}).get('review','最终建议阶段尚未完成，请先查看已取得的资料与缺口。'),packet),
         '## 数据覆盖',coverage_markdown(packet)]
     if packet.get('screening'):
-        blocks.insert(2,screening_markdown(packet['screening']))
+        blocks.insert(4,screening_markdown(packet['screening']))
     if any(r['status']=='unavailable' for r in packet.get('statuses',[])):
         blocks.append('**数据缺口：部分财务或技术资料未取得，不能将本报告视为完整的投资判断。**')
     blocks.append(packet.get('sample_note',''))
@@ -188,7 +188,17 @@ def screening_rows(audit):
     return [{'股票':r['name']+' '+r['code'][:6],'子行业':r['segment'],'评分':r['score'],
              '财报期间':r['period'] or '未取到','行情日期':r['as_of'] or '未确认',
              '结果':'深入研究' if r['code'] in audit['selected_codes'] else '通过初筛' if r['eligible'] else '排除',
-             '原因':'；'.join(r['reasons']) or '按所选风格的池内评分排序'} for r in audit['rows']]
+             '原因':'；'.join(r['reasons']) or selection_reason(r)} for r in audit['rows']]
+
+
+def selection_reason(row):
+    parts=[]
+    for key,label,suffix in [('price','股价','元'),('pe_ttm','PE(TTM)','倍'),('pb_mrq','PB(MRQ)','倍'),('roe_pct','报告期ROE','%'),('revenue_yoy_pct','收入同比','%'),('profit_ex_items_yoy_pct','扣非同比','%')]:
+        value=row.get(key)
+        if isinstance(value,(int,float)):parts.append(f'{label}{value:.2f}{suffix}')
+    cash=row.get('operating_cashflow_cny')
+    if isinstance(cash,(int,float)):parts.append(f'经营现金流{cash/1e8:.2f}亿元')
+    return '；'.join(parts)+'。符合初筛门槛，估值吸引力与业务持续性仍由后续研究判断。'
 
 
 def screening_markdown(audit):
@@ -197,6 +207,16 @@ def screening_markdown(audit):
            '| 股票 | 评分 | 结果 | 原因 |','| --- | --- | --- | --- |']
     for r in screening_rows(audit)[:20]:
         lines.append('| '+' | '.join(str(r[k]).replace('|','／') for k in ('股票','评分','结果','原因'))+' |')
+    constraints=audit.get('constraints',{})
+    if constraints.get('price_max') is not None:
+        lines.insert(2,f"用户硬条件：股价{'不超过' if constraints.get('price_max_inclusive',True) else '低于'}{constraints['price_max']:g}元/股。已取得价格并符合条件 {audit.get('price_qualified_count',0)} 只；不满足价格条件的公司不进入推荐名单。单股价格低不等于企业估值便宜。")
+    selected=[r for r in audit['rows'] if r['code'] in audit['selected_codes']]
+    if selected:
+        lines+=['','### 入围公司：数据与选择依据','| 公司 | 股价／日期 | PE(TTM) | ROE／报告期 | 经营现金流（亿元） |','| --- | --- | --- | --- | --- |']
+        for r in selected:
+            def fmt(v):return f'{v:.2f}' if isinstance(v,(int,float)) else '未取得'
+            lines.append(f"| {r['name']} {r['code'][:6]} | {fmt(r.get('price'))}元／{r.get('as_of')} | {fmt(r.get('pe_ttm'))} | {fmt(r.get('roe_pct'))}%／{r.get('period')} | {fmt(r['operating_cashflow_cny']/1e8) if r.get('operating_cashflow_cny') is not None else '未取得'} |")
+        for r in selected:lines+=['',f"**{r['name']}的初筛依据：** "+selection_reason(r)]
     lines+=['',audit['formula'],'；'.join(audit['limitations'])]
     return '\n'.join(lines)
 

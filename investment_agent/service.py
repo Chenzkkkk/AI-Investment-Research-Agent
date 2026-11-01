@@ -12,6 +12,7 @@ import duckdb
 from .choice import ChoiceProvider
 from .common import DataError, Result, failed, number, safe, symbol, TZ
 from .config import Settings
+from .ifind import IFindProvider
 from .miaoxiang import MiaoxiangProvider
 from .public import PublicDataProvider
 
@@ -45,6 +46,7 @@ class DataService:
         self.settings = settings
         self.mx = MiaoxiangProvider(settings)
         self.choice = ChoiceProvider(settings)
+        self.ifind = IFindProvider(settings)
         self.public = PublicDataProvider(settings)
         self.cache = Cache(settings.root / "data/cache.duckdb")
         self.calls = 0
@@ -61,7 +63,7 @@ class DataService:
 
     def enabled(self, source: str) -> bool:
         return {"miaoxiang": self.settings.enable_miaoxiang, "choice": self.settings.enable_choice,
-                "public": self.settings.enable_public}[source]
+                "ifind": self.settings.enable_ifind, "public": self.settings.enable_public}[source]
 
     async def fetch(self, source: str, args: dict, action: Callable[[], Awaitable[Result]], ttl=60) -> Result:
         from .research_runtime import ACTIVE_BUDGET
@@ -110,7 +112,7 @@ class DataService:
                 response = getattr(e, "response", None)
                 return getattr(response, "status_code", None) in {401, 403, 429} or any(
                     rejected(child) for child in getattr(e, "exceptions", []))
-            if isinstance(exc, DataError) and ("AUTH" in exc.code or "QUOTA" in exc.code or exc.code.startswith("CHOICE_10001")):
+            if isinstance(exc, DataError) and ("AUTH" in exc.code or "QUOTA" in exc.code or exc.code in ('IFIND_CONFIGURATION','IFIND_SDK_MISSING') or exc.code.startswith("CHOICE_10001")):
                 self.blocked.add(source)
             elif rejected(exc):
                 self.blocked.add(source)
@@ -123,9 +125,9 @@ class DataService:
         code = symbol(code)
         if kind not in {"quote", "fundamentals", "history"}:
             raise DataError("INVALID_KIND", "仅支持行情、基本面或历史数据。")
-        if source not in {"auto", "miaoxiang", "choice", "public"}:
+        if source not in {"auto", "miaoxiang", "choice", "ifind", "public"}:
             raise DataError("INVALID_SOURCE", "未知数据来源。")
-        sources = [source] if source != "auto" else [s for s in ("public", "miaoxiang", "choice") if self.enabled(s)]
+        sources = [source] if source != "auto" else [s for s in ("public", "ifind", "miaoxiang", "choice") if self.enabled(s)]
         if not sources:
             return failed("none", DataError("NO_SOURCE", "所有数据源均关闭。"))
         attempts = []
@@ -138,6 +140,10 @@ class DataService:
                     f"仅查询A股 {code} 的{detail}。不要扩展到其他股票。明确日期、口径与单位。", code, kind), 45 if kind == "quote" else 900)
             elif selected == "choice":
                 result = await self.fetch(selected, args, lambda: asyncio.to_thread(self.choice.request, kind, code, start, end))
+            elif selected == "ifind":
+                operation = {'quote': 'quote', 'fundamentals': 'info', 'history': 'history'}[kind]
+                result = await self.fetch(selected, args, lambda: self.ifind.request(operation, code,
+                    start_date=start, end_date=end), 45 if kind == 'quote' else 900)
             else:
                 result = await self.fetch(selected, args, lambda: self.public.request(code, kind, start, end))
             if result.ok:
@@ -181,8 +187,8 @@ class DataService:
                       metadata={'attempts':attempts,'requests':official['requests']})
 
     async def compare(self, code: str, sources: list[str]) -> dict:
-        if len(sources) < 2 or len(sources) > 3 or len(set(sources)) != len(sources):
-            raise DataError("INVALID_SOURCES", "请选择两个或三个不同来源。")
+        if len(sources) < 2 or len(sources) > 4 or len(set(sources)) != len(sources):
+            raise DataError("INVALID_SOURCES", "请选择两至四个不同来源。")
         results = [await self.stock(code, source=s) for s in sources]
         return compare_quotes(results)
 

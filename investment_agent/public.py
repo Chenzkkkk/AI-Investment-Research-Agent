@@ -29,6 +29,10 @@ class PublicDataProvider:
             except Exception as exc:
                 public_error+='; tencent:'+getattr(exc,'code',type(exc).__name__)
         env = {k: v for k, v in os.environ.items() if not any(x in k.upper() for x in ("API_KEY", "PASSWORD", "TOKEN"))}
+        # Keep the isolated AKShare/requests worker consistent with direct HTTPX
+        # providers, without modifying the user's Windows or parent-process proxy.
+        env={k:v for k,v in env.items() if k.upper() not in ('HTTP_PROXY','HTTPS_PROXY','ALL_PROXY')}
+        env.update({'NO_PROXY':'*','no_proxy':'*'})
         env.update({"PYTHONUTF8": "0", "PYTHONIOENCODING": "utf-8"})
         process = await asyncio.create_subprocess_exec(sys.executable, "-X", "utf8=0",
             str(self.settings.root / "scripts/public_worker.py"), stdin=asyncio.subprocess.PIPE,

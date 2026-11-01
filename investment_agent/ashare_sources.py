@@ -23,6 +23,7 @@ SOURCE_GROUPS = {
     'vendor_reprint': ('pdf.dfcfw.com', 'eastmoney.com'),
 }
 SOURCE_DIRECTORY = [
+    {'name':'iFinD（可选增强）', 'url':'https://www.51ifind.com/', 'purpose':'行情、三表、财务指标、业务分部、股东、公告与一致预期；以实际返回为准'},
     {'name':'巨潮资讯', 'url':'https://www.cninfo.com.cn/', 'purpose':'定期报告、临时公告；披露平台原文'},
     {'name':'上交所', 'url':'https://www.sse.com.cn/', 'purpose':'沪市公告、问询、交易规则'},
     {'name':'深交所', 'url':'https://www.szse.cn/', 'purpose':'深市公告、问询、交易规则'},
@@ -137,7 +138,7 @@ async def fetch_document(record: dict, directory: Path) -> dict:
     if cached: return cached
     try:
         url = record['url']
-        async with httpx.AsyncClient(timeout=httpx.Timeout(25, connect=10), follow_redirects=False,
+        async with httpx.AsyncClient(timeout=httpx.Timeout(25, connect=10), follow_redirects=False,trust_env=False,
                                      headers={'User-Agent':'Mozilla/5.0 AShareResearch/1.0'}) as client:
             for _ in range(4):
                 if source_tier(url) == 'unverified':
@@ -222,7 +223,7 @@ async def official_disclosures(assets: list[dict], start: str, end: str, report_
     accepted, errors = [], []
     requests = 0
     try:
-        async with httpx.AsyncClient(timeout=25,follow_redirects=False,headers={
+        async with httpx.AsyncClient(timeout=25,follow_redirects=False,trust_env=False,headers={
             'User-Agent':'Mozilla/5.0','Referer':'https://www.cninfo.com.cn/'}) as client:
             requests += 1
             response=await client.get('https://www.cninfo.com.cn/new/data/szse_stock.json')

@@ -212,6 +212,12 @@ class Store:
             out.append(r)
         return out
 
+    def article_coverage(self):
+        """Read-only source coverage for local analytics; no collection or model calls."""
+        with self.db() as db:
+            return [dict(r) for r in db.execute('''SELECT a.event_id,a.tier,a.coverage,a.url,a.published,
+                e.domain,e.region FROM articles a JOIN events e ON e.id=a.event_id''')]
+
     def save_analysis(self,eid,analysis,fingerprint):
         stamp=now()
         with self.db() as db:

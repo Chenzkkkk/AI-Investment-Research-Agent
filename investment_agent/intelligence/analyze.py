@@ -73,12 +73,13 @@ def pack(event,chars=10000):
 
 
 async def analyze_one(store,settings,eid,client=None):
-    from ..agent import DeepSeekClient
+    from .model_client import make_client, configuration
     event=store.event(eid)
     if not event: return 'missing'
     cfg=store.settings()
     if not cfg['model_enabled']: return 'model_disabled'
-    if not settings.deepseek_key and client is None: return 'missing_key'
+    config=configuration(settings.root)
+    if client is None and not (config['key'] if config['provider']=='openai' else settings.deepseek_key): return 'missing_key'
     fingerprint=digest(''.join(a['content_hash'] for a in event['articles']))
     if fingerprint==event.get('analyzed_hash'): return 'unchanged'
     others=candidates(store,event)
@@ -99,7 +100,7 @@ async def analyze_one(store,settings,eid,client=None):
     if output_cap<4096:return 'budget_exhausted'
     reservation=store.reserve(len(dumps(messages).encode('utf-8'))+256,output_cap)
     if not reservation: return 'budget_exhausted'
-    client=client or DeepSeekClient(replace(settings,max_output_tokens=output_cap,reasoning_effort=cfg['reasoning_effort']))
+    client=client or make_client(replace(settings,max_output_tokens=output_cap,reasoning_effort=cfg['reasoning_effort']))
     usage={}
     raw=''
     try:
@@ -152,5 +153,5 @@ async def analyze_pending(store,settings,limit=40):
     for eid in ordered[:limit]:
         result=await analyze_one(store,settings,eid)
         results.append(dict(event_id=eid,status=result))
-        if result in ('budget_exhausted','model_disabled','missing_key') or result.startswith('failed:DEEPSEEK_HTTP_'): break
+        if result in ('budget_exhausted','model_disabled','missing_key') or result.startswith(('failed:DEEPSEEK_HTTP_','failed:OPENAI_')): break
     return results

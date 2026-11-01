@@ -234,7 +234,7 @@ def render(settings):
         detail(settings,store,st.session_state.intel_event);return
     hero('前沿情报','追踪真实变化，连接政策、科技、产业与新的商业可能。','GLOBAL / FRONTIER INTELLIGENCE')
     if st.button('↻ 刷新已收录数据',help='只重新读取本地情报库，不采集、不调用模型。'): st.rerun()
-    page=st.radio('情报视图',['全部材料','精选简报','主题追踪','人物与机构','我的关注','来源与运行'],horizontal=True,label_visibility='collapsed')
+    page=st.radio('情报视图',['全部材料','精选简报','分析看板','主题追踪','人物与机构','我的关注','来源与运行'],horizontal=True,label_visibility='collapsed')
     if page=='来源与运行': run_panel(settings,store);return
     if page=='全部材料':render_library(settings,store);return
     if page=='精选简报':st.info('这是自动整理的事件精选，不代表全部信息。你可以在「全部材料」选择任何文章单独生成中文简报。')
@@ -254,6 +254,9 @@ def render(settings):
     follows=store.follows(); sources=store.sources()
     kpis([('收录事件',len(rows),'当前筛选，最多展示600条','layers'),('中文已整理',sum(bool(r['analysis']) for r in rows),'其余仍可阅读来源','check'),
           ('已关注',len(follows),'主题 / 人物 / 机构','focus'),('接通来源',sum(r['status'].startswith('已接通') for r in sources),'详见来源与运行','radar')])
+    if page=='分析看板':
+        from .analytics import render_analytics
+        render_analytics(rows,store);return
     from .research_agent import chinese
     pending=[r for r in rows if not chinese((r.get('analysis') or {}).get('summary_zh'))]
     show_pending=st.toggle('查看待整理原始线索（尚不是中文简报）',False)

@@ -30,6 +30,31 @@ def title(result):
     return text if len(text)<=55 else text[:52]+'…'
 
 
+def completion_status(result):
+    joint=[t.get('result',{}).get('data') for t in result.get('trace',[]) if t.get('tool')=='joint_stock_research']
+    joint=[d for d in joint if isinstance(d,dict)]
+    if joint and not any(d.get('status') in ('completed','no_candidates') for d in joint):return 'partial'
+    return result.get('status','completed')
+
+
+INTELLIGENCE_TOOLS={'search_intelligence','get_intelligence_event','get_topic_brief','intelligence_source_review'}
+ASHARE_TOOLS={'joint_stock_research','read_joint_research','financial_model','stock_data','ifind_research','load_history',
+              'analyze_factors','backtest_strategy','screen_stocks','compare_data','choice_research','research_news'}
+
+
+def research_category(result):
+    """Map every saved item to one of the two user-facing report collections."""
+    explicit=result.get('research_type') or result.get('research_mode')
+    if explicit in ('intelligence','ashare'): return explicit
+    tools={str(x.get('tool')) for x in result.get('trace',[])}
+    if tools & ASHARE_TOOLS: return 'ashare'
+    if tools & INTELLIGENCE_TOOLS: return 'intelligence'
+    question=str(result.get('question',''))
+    if re.search(r'前沿|情报|科技|产品|技术|商业化|创业|人物|产业动态',question) and not re.search(r'\d{6}|股票|股价|估值|财报',question):
+        return 'intelligence'
+    return 'ashare'
+
+
 def external_url(value):
     from .report_presentation import public_url
     url=public_url(value)
@@ -55,12 +80,13 @@ def catalog(root):
             d=json.loads(p.read_text(encoding='utf-8'))
             if not d.get('report'): continue
             records.append({'id':p.stem,'kind':'report','title':d.get('question') or '研究报告',
-                'date':d.get('created_at',''),'summary':summary(d['report']), 'modified':p.stat().st_mtime})
+                'date':d.get('created_at',''),'summary':summary(d['report']), 'modified':p.stat().st_mtime,
+                'category':research_category(d),'status':completion_status(d)})
         except (OSError,ValueError,TypeError): continue
     from .dashboard_ui import saved_reports
     for d in saved_reports(Path(root)):
         records.append({'id':d['run_id'],'kind':'research','title':d['topic'],'date':d.get('created_at') or d['cutoff'],
-                        'summary':'行业筛选、股票对比、分析依据与历史行情。','modified':d['modified']})
+                        'summary':'行业筛选、股票对比、分析依据与历史行情。','modified':d['modified'],'category':'ashare'})
     return sorted(records,key=lambda d:d['modified'],reverse=True)
 
 
@@ -151,6 +177,8 @@ def projections(result, root):
 
 def financial_frame(item):
     return pd.DataFrame([{'报告期':r['period'],'营业收入':r['values'].get('revenue'),
+        '收入':r['values'].get('revenue') if r['values'].get('revenue') is not None else r['values'].get('total_operating_income'),
+        '收入口径':'营业收入' if r['values'].get('revenue') is not None else '营业总收入' if r['values'].get('total_operating_income') is not None else '未取得',
         '经营现金流':r['values'].get('operating_cashflow'),'归母净利润':r['values'].get('profit_parent')}
         for r in item['rows']]).sort_values('报告期')
 

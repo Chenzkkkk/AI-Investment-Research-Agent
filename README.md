@@ -1,55 +1,56 @@
 # 知衡 · AI Investment Research Agent
 
-**面向中国市场各行业的投资研究 Agent。**
+**穿过噪声，看见价值。** 一个面向中国市场各行业的本地投资研究工作台。
 
-![知衡产品首页](docs/preview.jpg)
+![知衡浅色首页](docs/preview.jpg)
 
-一个用自然语言组织投研的本地 Demo：提出公司或行业问题，Agent 查找资料、调用分析方法，生成包含财务、估值、K 线和原始出处的研究报告。报告可回看、收藏及导出 PDF。投资风格默认价值投资，也支持成长、短线、事件驱动和综合研究。
+提出公司、行业或科技问题，Agent 按需查资料、调用专业方法，以 Python 计算财务与估值，保留原文、反证与未完成项。支持研究对话、后台任务、报告收藏、PDF / Markdown 导出和前沿情报。
 
-产品支持跨行业研究；AI、机器人与前沿科技是本仓库选用的公开展示案例，不是产品的行业限定。具体覆盖程度取决于实际取得的数据和已验证的专业方法。
+2026-11-01：独立 React 前端、浅深双主题、GSAP 动效与科技研究专题；18 项注册专业方法；新增财报业务原文补读、开源市场规模情景、竞争假设与证据结构审计。GPT 可作为**情报专用的可选模型**，股票研究默认仍由 DeepSeek 驱动。
 
 ## 运行效果
 
-以下为本地运行快照，部分增强尚未同步到公开源码；公开版能力及限制见下方说明与[能力清单](docs/professional-workspace.md)。截图用于展示研究流程，不是实时投资推荐。点击图片可查看大图。
+截图来自本仓库构建与单独复核的公开科技案例，没有个人研究记录。主视觉为原创生成的概念作品，不代表真实办公场所或公司设施。案例有明确日期，不是实时投资推荐。
 
-### 投资分析 Agent
+### 双主题与研究专题
 
-从问题与投资偏好出发，展示候选筛选、财务对比和判断依据。保留数据日期与来源，证据不足时允许暂不推荐。
+![知衡深色首页](docs/preview-dark.jpg)
 
-![投资分析报告中的公司筛选结论、财务指标比较及证据链接](docs/investment-report.jpg)
+![科技研究手记：从算力与资本到商业兑现](docs/technology-study.jpg)
 
-### K 线与公司比较
+### 从问题到证据
 
-日 K、成交量、移动均线与公司比较在同一看板呈现；未取得的维度留空，不按零计算。
+![研究工作区](docs/research-workspace.jpg)
 
-![投资分析数据看板中的 K 线、成交量、均线及公司比较](docs/market-dashboard.jpg)
+### 工业富联公开研究节选
 
-### 前沿情报 Agent
+真实案例取得财报、历史日线、估值情景和官方披露。补读业务原文后，区分公司披露的出货进展、收入增速与仍未取得的独立收入金额，保留现金流、客户集中和收入确认的未知。
 
-围绕一个主题融合多来源材料，形成中文综合报告，关联产品发布、企业应用与创业融资，并保留逐项原始出处。
+![工业富联公开研究节选](docs/investment-report.jpg)
 
-![前沿情报 Agent 对 AI 智能体商业化的中文综合分析与原始出处](docs/intelligence-report.jpg)
+### 日期、口径与数据看板
 
-## 主要能力
+![本次研究保存的日线与年度财务](docs/market-dashboard.jpg)
 
-- **对话研究**：持久化会话、后台任务、停止与中断恢复；桌面对话区与可收起证据侧栏约为 7:3。
-- **完整研究报告**：对话中显示结论节选与阅读入口；独立报告页保留正文、财务趋势、K 线、股票对比、原文与覆盖检查。只展示本次保存的数据，缺失图表明确提示。
-- **历史与导出**：报告自动保存本机，支持搜索、收藏、回看与 PDF / Markdown 导出；PDF 包含中文正文、可用图表、财务明细、覆盖记录与原文链接。网页互动不调用模型，导出也不请求新数据。
-- **专业方法**：14 个版本化 Skills，涵盖财务质量、资本配置、三表情景、估值、统计、组合、政策、治理与反证。公式交给 Python，解释交给模型。
-- **公司财务**：公开三表及官方年报补查，累计季度拆分与 TTM、杜邦、现金质量和附注线索。三表情景、DCF 敏感性与股权桥接可编辑重算。
-- **行业研究**：候选池上限 500、初筛比较前 20、深研最多 5；显示实际取得数量、日期及淘汰原因，不宣称覆盖全市场。
-- **前沿情报**：八个领域的事件、来源、人物观点、主题演进及关注；与股票研究共用证据。「全部材料」按来源、时间与领域筛选和分页，保留原文链接；任何文章均可手动选择生成中文简报，推荐精选不会隐藏其余材料。
-- **多视角审阅**：适配 TradingAgents-CN 的 8 类 Apache-2.0 角色方法，按任务选择，而非每次运行全部角色。
+新版展示保存的价格与财务；“完整交互图表”保留原有 K 线、均线、公司对比与明细工具。公开案例仅分发有限观测与复核节选，不分发原始供应商数据包。
 
-数据不足时允许“暂不推荐”。研究覆盖不代表成功概率；计算通过也不表示假设已验证。当前为单用户本地应用，不是公网多租户服务。
+### 前沿情报与商业化
 
-## 我怎样用 vibe coding 做这个 Demo
+![基于公司原始披露的科技产业观察](docs/intelligence-report.jpg)
 
-我提出研究需求、检查界面和报告，再通过 **Codex 与 Kimi** 迭代功能、数据流程和测试。运行时使用已配置的 DeepSeek 做资料归纳、研究规划与解释；财务公式、指标和校验由 Python 执行。TradingAgents-CN 的可复用角色方法经适配后接入研究流程，许可与实际复用范围见下文文档。
+公司披露、第三方报道和模型推断分别标记。模型更换不会自动增加数据覆盖；没有取得原文、没有权限或没有额度时，都必须保留限制。
 
-Kimi 的专业数据能力也是探索方向。其官方插件目录包括同花顺、天眼查等数据库，可用于金融与企业信息研究；**这是 Kimi 平台的能力说明，仓库不附带这些付费数据库的账号、授权或完整连接服务**。本项目默认走公开数据路线。[Kimi 官方插件说明](https://www.kimi.com/help/kimi-work/plugin-center)
+## Agent 怎样工作
 
-研究流程：**问题与偏好 → 资料及数据 → 专业方法与反证 → 可追溯报告 → 历史复盘**。
+**界定问题 → 取得证据 → 按需计算 → 检验竞争解释 → 审阅报告 → 保存与复盘。**
+
+- **18 项专业方法**：财报质量、资本配置、三表情景、估值、统计、组合、政策、治理、产业、技术分析与反证等。数据、计算和工作流方法分别标记，工作流有执行不代表已充分核验。
+- **技能按需加载**：先查目录与方法，再走已注册的工具接口。不会把全部 SKILL.md 塞进提示词，也不执行下载文档中的任意命令。
+- **执行约束**：已有 LangGraph、任务持久化、检查点、停止与恢复；新增任务方法建议、执行记录审计，以及 iFinD 配置失败后的本轮来源阻断。
+- **证据边界**：财务与行情由程序计算；引用和日期有结构检查，原文语义与投资判断仍需复核。方法说明不作为市场事实证据。
+- **研究历史**：SQLite / DuckDB 与报告留在本机；浏览和导出已有报告不请求模型。原有专业工具保留在 8502。
+
+详见 [技能来源与执行范围](docs/runtime-skills.md)、[实际验收与限制](docs/validation-20261101.md)、[架构](docs/architecture.md)。
 
 ## 启动
 
@@ -58,44 +59,45 @@ git clone https://github.com/Chenzkkkk/AI-Investment-Research-Agent.git
 cd AI-Investment-Research-Agent
 conda env create -f environment.yml
 conda activate investment-agent
-# Windows PowerShell：先创建本地配置，再填写自己的模型凭证
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
-# 用本地编辑器填写 .env 中的 DEEPSEEK_API_KEY
-python -m streamlit run app.py
+# 在本地编辑 .env，填写自己的模型凭证
+python -m web.launch
 ```
 
-已有 `investment-agent` 环境时先检查并复用，再在该环境执行 `python -m pip install -r requirements.txt`。不要安装到 base。
+打开 http://127.0.0.1:8501 。Windows 也可运行 `start_agent.bat`。已有环境时执行 `python -m pip install -r requirements.txt`，不要重复创建或覆盖环境。构建文件随仓库提供，**日常启动不需要 Node.js**。
 
-浏览 http://127.0.0.1:8501 。上述复制命令适用于 Windows PowerShell；macOS/Linux 使用 `cp .env.example .env`。已有 `.env` 时保留原配置。DeepSeek 默认 `deepseek-flash`、推理 `high`，推理强度可在网页切换；模型和地址以账号支持情况为准。模型调用可能产生供应商费用。仓库没有预置密钥，首次运行需要配置自己的凭证。
+前端开发：`cd web/frontend` → `npm ci` → `npm run build`。原 Streamlit 入口为 `start_agent_legacy.bat`，需先关闭占用 8501 的新版服务。
 
-公开数据默认启用，妙想可选并需自己的权限，Choice 默认关闭。第三方 SDK、账号激活文件、妙想供应商脚本和私有数据不随仓库分发。读取已有报告或浏览情报不触发模型。
+### 可选 GPT 情报模型
 
-## 可以这样问
+```dotenv
+INTELLIGENCE_PROVIDER=deepseek
+OPENAI_API_KEY=
+OPENAI_MODEL=gpt-6.1-sol
+```
 
-- 机器人产业哪些公司已实现商业化？比较现金流、竞争、估值和风险。
-- 分析工业富联的财务质量，指出我最容易忽略的三个问题。
-- 最近的新产品中，哪些可能改变小企业的工作方式？保留原始出处。
-- 我的研究组合集中在哪些行业？按我提供的真实持仓和收益数据做压力情景。
+在本地配置有效凭证后，可将 `INTELLIGENCE_PROVIDER` 改为 `openai` 并重启服务。仅影响手动情报研究及后台情报摘要；股票研究保留原 DeepSeek 路线。添加密钥本身不会自动切换模型。使用官方 Responses API、`store=false`，连接或额度失败时明确报错，不静默切换提供方。
 
-## 验证与边界
+**本轮未证明 GPT 优于 DeepSeek：** 同材料对比时 OpenAI 连接超时，DeepSeek 完成。适配与错误路径已测试，GPT 真实生成仍待可用网络与账号验证。[OpenAI 文本生成文档](https://developers.openai.com/api/docs/guides/text)
 
-```bash
+## 验证
+
+```powershell
 python -m pytest tests -q
-python -m investment_agent.intelligence.worker
+# 可选：真实数据与模型调用，可能产生供应商费用
+python scripts/validate_technology_workflow.py --live
 ```
 
-第二条命令只执行一轮到期情报任务；定时采集需另行配置。研究任务在本地网页服务存活时后台执行，服务重启后显式继续；不是云端常驻执行。会话数据库、研究快照和导出文件都在本机 `data/` 下；自动保存不是云备份，不应删除该目录。
+真实验收记录区分“通过”“缺配置”“额度／权限阻断”“连接失败”和“未启用”。本轮即时行情入口失败，但历史行情、财报、Python 计算及报告路径成功；不宣称所有来源都可用。详见 [2026-11-01 验收](docs/validation-20261101.md)。
 
-当前可执行范围及限制见 [专业能力与验收](docs/professional-workspace.md)、[架构](docs/architecture.md)、[数据边界](docs/data-policy.md)。金融企业估值、扫描财报 OCR、完整历史修订库和全市场无幸存者偏差评估尚未完成。PDF 解析是有限字段和页数的辅助流程，不能等同于完整审计。
+## 开源方法与开发说明
 
-基础设施为 Streamlit、Plotly、LangGraph、SQLite WAL、DuckDB、httpx、feedparser、Trafilatura、pdfplumber、ReportLab。PDF 优先使用本机中文字体，缺少字体时回退到标准 CJK 字体；不再分发系统字体。首页主视觉为项目生成的概念图，不是行情数据。免费路线使用已验证公开接口及 AKShare/BaoStock；公开可访问不等于有保证的官方 API 或可任意再分发。
+项目由需求驱动，通过 Codex 与 Kimi 迭代开发。Taste Skill 与 GSAP skill 用于前端设计；运行时技能通过本项目接口适配。两个新增开源方法来自 K-Dense，固定版本、保留 MIT 许可，原始方法与适配说明一并提供。
 
-方法覆盖参考 [CFA CBOK](https://www.cfainstitute.org/programs/cfa-program/candidate-resources/cbok)，不宣称 CFA 认证。适配的上游方法详见 [许可与复用清单](docs/upstream-reuse.md)、[TradingAgents-CN](https://github.com/hsliuping/TradingAgents-CN)。财务计算为本项目依据公开方法独立实现。
+Kassis, T., Agarwal, V., He, Y., Patel, D., & Brueckner, A. M. (2026). *Scientific Agent Skills: A Library of Procedural Knowledge for Research Agents*. [arXiv:2609.00065](https://doi.org/10.48550/arXiv.2609.00065)。已有 TradingAgents-CN 角色方法的许可与实际复用范围见 [上游清单](docs/upstream-reuse.md)。
 
-本项目用于研究，不连接交易执行。个人问题、报告、账户和数据库保留本地；公开科技示例为单独审查的有日期研究，不能视为实时推荐或投资收益。
+## 数据与使用边界
 
-## 隐私与分享
+默认本机单用户，不连接真实交易执行。公开数据默认启用；妙想、iFinD、Choice 需要各自有效权限，仓库不附带供应商 SDK、账号或付费授权。模型请求使用你配置的服务，可能产生费用。
 
-`.env`、令牌、日志、账户文件、本地数据与「分享」目录均不属于公开交付内容。运行后的报告和情报库保存在本地 `data/`；请不要强制提交忽略文件。公开展示案例与个人研究档案分别管理。向 GitHub 发布代码不会上传本机数据库，也不会自动托管网页。
-
-公开的是已审查的轻量研究应用，不包含上游受限目录、供应商 SDK 或付费数据授权。部署到互联网前仍需补充身份认证、用户隔离和服务端密钥管理。
+`.env`、令牌、账户文件、数据库、日志和个人研究不随代码上传。公开案例单独整理，GitHub 发布不会自动托管本机网站。互联网部署仍需另行设计身份认证与用户隔离。详细范围见 [数据政策](docs/data-policy.md)。

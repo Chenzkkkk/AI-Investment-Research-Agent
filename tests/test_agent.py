@@ -18,6 +18,23 @@ def settings(tmp_path, **kwargs):
     return Settings(root=tmp_path, **kwargs)
 
 
+def test_public_worker_proxy_is_isolated_from_parent(tmp_path,monkeypatch):
+    monkeypatch.setenv('HTTPS_PROXY','http://[bad-proxy')
+    monkeypatch.setenv('NO_PROXY','localhost')
+    async def launch(*args,**kwargs):
+        env=kwargs['env']
+        assert env['NO_PROXY']=='*' and env['no_proxy']=='*'
+        assert not any(k.upper() in ('HTTP_PROXY','HTTPS_PROXY','ALL_PROXY') for k in env)
+        class Process:
+            async def communicate(self,data):
+                return b'{"ok":true,"source":"synthetic","data":{"price":1}}',b''
+        return Process()
+    monkeypatch.setattr(asyncio,'create_subprocess_exec',launch)
+    result=asyncio.run(PublicDataProvider(Settings(root=tmp_path)).request('600887.SH','quote'))
+    import os
+    assert result.ok and os.environ['HTTPS_PROXY']=='http://[bad-proxy' and os.environ['NO_PROXY']=='localhost'
+
+
 @pytest.mark.parametrize("raw,expected", [("600519", "600519.SH"), ("000001", "000001.SZ"), ("920001", "920001.BJ"), ("430047.bj", "430047.BJ")])
 def test_codes(raw, expected):
     assert symbol(raw) == expected

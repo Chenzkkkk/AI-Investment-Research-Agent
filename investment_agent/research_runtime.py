@@ -22,6 +22,7 @@ class ResearchBudget:
     input_tokens: int = 0
     output_tokens: int = 0
     cancelled: object = None
+    unlimited_model_usage: bool = False
 
     @staticmethod
     def estimate_input(messages):
@@ -31,11 +32,11 @@ class ResearchBudget:
         if self.cancelled and self.cancelled(): raise DataError('TASK_CANCELLED','任务已取消，证据已保存。')
         # Conservative preflight: count UTF-8 bytes; reconcile reported usage afterwards.
         estimated=self.estimate_input(messages)
-        if self.model_calls>=self.max_model_calls or self.input_tokens+estimated>self.input_limit or self.output_tokens>=self.output_limit:
+        if not self.unlimited_model_usage and (self.model_calls>=self.max_model_calls or self.input_tokens+estimated>self.input_limit or self.output_tokens>=self.output_limit):
             raise DataError('MODEL_BUDGET','本轮模型预算已到上限，已保留证据和未完成事项。')
         self.model_calls+=1
         self.input_tokens+=estimated
-        return estimated, min(requested_output,self.output_limit-self.output_tokens)
+        return estimated, requested_output if self.unlimited_model_usage else min(requested_output,self.output_limit-self.output_tokens)
 
     def record(self, estimate, usage):
         self.input_tokens+=int(usage.get('prompt_tokens',estimate))-estimate
@@ -289,14 +290,18 @@ async def run_graph(agent, messages, progress=None, checkpoint=None, initial=Non
         budget=ACTIVE_BUDGET.get()
         if budget and budget.cancelled and budget.cancelled(): raise DataError('TASK_CANCELLED','任务已取消。')
         if progress: progress('正在规划研究与补查' if not s['round'] else '正在核对证据与重要遗漏')
-        near_limit=bool(budget and (budget.input_tokens>budget.input_limit*.65 or budget.output_tokens>budget.output_limit*.70))
-        if budget and agent.trace:
+        near_limit=bool(budget and not budget.unlimited_model_usage and (budget.input_tokens>budget.input_limit*.65 or budget.output_tokens>budget.output_limit*.70))
+        if budget and not budget.unlimited_model_usage and agent.trace:
             # Reserve both synthesis and editorial review BEFORE sending a growing
             # tool transcript. No extra allowance is granted on resume.
             compact_estimate=budget.estimate_input(synthesis_messages(agent,s))
             pending_estimate=budget.estimate_input(s['messages'])
             near_limit=near_limit or budget.input_tokens+pending_estimate+2*compact_estimate+4096>budget.input_limit
         allow_tools=not near_limit and s['round']<min(12,agent.settings.max_rounds)-1
+        if allow_tools and len(json.dumps(s['messages'],ensure_ascii=False))>180000:
+            evidence=synthesis_messages(agent,s)[1]['content']
+            s['messages']=[s['messages'][0],{'role':'user','content':agent.question or '继续当前研究'},
+                {'role':'user','content':'以下是已执行工具的证据摘要。原始资料仍保存在本地，可继续补查；不是最终回答指令：'+evidence}]
         if not allow_tools:
             s['messages']=synthesis_messages(agent,s)
         try:
@@ -348,9 +353,10 @@ async def run_graph(agent, messages, progress=None, checkpoint=None, initial=Non
             s['trace']=agent.trace
             payload=json.dumps({'evidence_id':eid,'result':model_view(result)},ensure_ascii=False,default=str)
             s['messages'].append({'role':'tool','tool_call_id':call['id'],'content':payload})
-            if name=='joint_stock_research' and result.get('data',{}).get('report'):
-                s['report']=result['data']['report']
-                s['usage'].extend(x.get('usage',{}) for x in result['data'].get('model_calls',[]))
+            data=result.get('data')
+            if name=='joint_stock_research' and isinstance(data,dict) and data.get('report') and data.get('status') in ('completed','no_candidates'):
+                s['report']=data['report']
+                s['usage'].extend(x.get('usage',{}) for x in data.get('model_calls',[]))
         s['calls']=[]
         if checkpoint: checkpoint(s)
         return s

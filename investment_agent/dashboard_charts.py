@@ -9,9 +9,9 @@ from plotly.subplots import make_subplots
 from .common import DataError
 from .quant_data import DatasetStore
 
-COLORS = ['#59d6d0','#72a7ff','#e8b96b','#b49aff','#f18ca9']
-UP, DOWN = '#f47582', '#45c5a1'  # A-share convention: red up, green down.
-BG, GRID, TEXT = '#111c2c', '#253247', '#b8c9dc'
+COLORS = ['#45876b','#718eab','#a98949','#8c9299','#b36e75']
+UP, DOWN = '#bd5661', '#45876b'  # A-share convention: red up, green down.
+BG, GRID, TEXT = 'rgba(0,0,0,0)', '#e3e8e5', '#5c6d64'
 
 
 def finite(value):
@@ -22,13 +22,17 @@ def finite(value):
 
 
 def style(fig,height=360):
-    fig.update_layout(template='plotly_dark',paper_bgcolor=BG,plot_bgcolor=BG,
-        font=dict(family='Segoe UI, Microsoft YaHei, sans-serif',color=TEXT,size=12),
+    from .visual_theme import dark_mode
+    dark=dark_mode()
+    grid='#323b36' if dark else '#e3e8e5'
+    text='#b0bfb5' if dark else '#5c6d64'
+    fig.update_layout(template='plotly_dark' if dark else 'plotly_white',paper_bgcolor=BG,plot_bgcolor=BG,
+        font=dict(family='IBM Plex Sans, Microsoft YaHei, sans-serif',color=text,size=12),
         height=height,margin=dict(l=20,r=22,t=30,b=30),
         legend=dict(orientation='h',y=1.12,x=0,font=dict(size=11)),
-        hoverlabel=dict(bgcolor='#182b40',font_size=12),dragmode='zoom')
-    fig.update_xaxes(gridcolor=GRID,zeroline=False,showgrid=False)
-    fig.update_yaxes(gridcolor=GRID,zerolinecolor=GRID)
+        hoverlabel=dict(bgcolor='#1d2220' if dark else '#ffffff',font_color=text,font_size=12),dragmode='zoom')
+    fig.update_xaxes(gridcolor=grid,zeroline=False,showgrid=False)
+    fig.update_yaxes(gridcolor=grid,zerolinecolor=grid,nticks=5)
     return fig
 
 
@@ -46,8 +50,9 @@ def research_rows(packet):
             'return20':finite(tech.get('return20_pct')),'volatility':finite(tech.get('volatility20_annual_pct')),
             'drawdown':finite(tech.get('drawdown60_pct')),'score':finite(s.get('score')),
             'pe':finite(s.get('pe_ttm',tech.get('peTTM'))),'roe':finite(values.get('roe_pct')),
-            'revenue':finite(values.get('revenue')),'profit':finite(values.get('profit_parent')),
-            'cash':finite(values.get('operating_cashflow')),'growth':finite(derived.get('revenue_yoy_pct')),
+            'revenue':finite(values.get('revenue') if values.get('revenue') is not None else values.get('total_operating_income')),'profit':finite(values.get('profit_parent')),
+            'revenue_basis':'营业收入' if values.get('revenue') is not None else '营业总收入',
+            'cash':finite(values.get('operating_cashflow')),'growth':finite(derived.get('revenue_yoy_pct') if values.get('revenue') is not None else derived.get('total_operating_income_yoy_pct')),
             'period':period.get('period'),'components':s.get('components',{}),'technical':tech})
     return rows
 
@@ -87,7 +92,7 @@ def candle_figure(frame,window=90,averages=True):
         increasing=dict(line=dict(color=UP,width=1),fillcolor=UP),
         decreasing=dict(line=dict(color=DOWN,width=1),fillcolor=DOWN)),row=1,col=1)
     if averages:
-        for period,color in zip((5,20,60),('#e8b96b','#72a7ff','#b49aff')):
+        for period,color in zip((5,20,60),('#a98949','#718eab','#8c9299')):
             fig.add_trace(go.Scatter(x=data.date.tolist(),y=data[f'ma{period}'].tolist(),name=f'MA{period}',
                 mode='lines',line=dict(color=color,width=1.3),connectgaps=False,
                 hovertemplate=f'MA{period}: %{{y:.2f}}元<extra></extra>'),row=1,col=1)

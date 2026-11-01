@@ -52,9 +52,9 @@ def brief_markdown(value,articles):
 
 class IntelligenceResearchAgent:
     def __init__(self,settings,client=None,service=None):
-        from ..agent import DeepSeekClient
+        from .model_client import make_client
         self.settings=replace(settings,max_output_tokens=min(settings.max_output_tokens,12288))
-        self.client=client or DeepSeekClient(self.settings)
+        self.client=client or make_client(self.settings)
         self.service=service or IntelligenceService(settings.root)
         self.stages=[];self.usage=[]
 
@@ -139,7 +139,7 @@ class IntelligenceResearchAgent:
         report+=source_appendix([t for t in trace if t['tool']=='intelligence_source_review'])
         directory=self.settings.root/'data/reports';directory.mkdir(parents=True,exist_ok=True)
         base=directory/uuid.uuid4().hex
-        result={'question':question,'report':report,'status':status,'research_type':'intelligence','model':self.settings.model,
+        result={'question':question,'report':report,'status':status,'research_type':'intelligence','model':getattr(self.client,'model',self.settings.model),
             'reasoning_effort':self.settings.reasoning_effort,'created_at':now(),'trace':trace,'research_process':self.stages,
             'usage':self.usage,'budget_usage':budget_usage,'brief':value,'report_file':str(base.with_suffix('.md')),
             'limits':['本次为手动情报研究，使用单次任务预算；后台定时摘要的每日预算独立保持。']}

@@ -302,16 +302,36 @@ def model_packet(packet: dict) -> str:
     if packet.get('screening'):
         audit=packet['screening']
         compact['screening']={k:audit[k] for k in ('profile','candidate_count','eligible_count','selected_codes','formula','limitations')}
-        compact['screening']['ranking']=audit['rows'][:20]
+        compact['screening'].update(constraints=audit.get('constraints',{}),price_qualified_count=audit.get('price_qualified_count'))
+        compact['screening']['ranking']=[r for r in audit['rows'] if r['code'] in audit['selected_codes']]+[r for r in audit['rows'] if r['code'] not in audit['selected_codes']][:10]
+        from .report_presentation import selection_reason
+        compact['screening']['selection_rationale']={r['name']:selection_reason(r) for r in audit['rows'] if r['code'] in audit['selected_codes']}
     compact = json.loads(json.dumps(compact,ensure_ascii=False))
     from .financial_model import statement_analysis
     compact['financial_models']={e['subject']:statement_analysis(e['data'])
         for e in compact['evidence'] if e['kind']=='fundamental' and e['data'].get('periods')}
     for item in compact['evidence']:
         if item['kind']=='sector_screening': item['data']=compact.get('screening',{})
+        if item['kind']=='fundamental':
+            data=item['data'];periods=data.get('periods',[])
+            selected=periods[:8]+[r for r in periods if r['period'].endswith('12-31')][:5]
+            data['periods']=list({r['period']:r for r in selected}.values())
         if item['kind'] == 'document' and 'excerpt' in item['data']:
-            item['data']['excerpt'] = item['data']['excerpt'][:12000]
+            item['data']['excerpt'] = item['data']['excerpt'][:6000]
+            item['data']['excerpt_scope']='正文节选；完整原文与引用保存在本地和来源链接'
             item['data'].pop('local_file',None)
+    for analysis in compact['financial_models'].values():
+        analysis['rows']=[{k:v for k,v in row.items() if k!='values'} for row in analysis['rows'][:8]]
+    def clean(value):
+        if isinstance(value,dict):
+            result={k:clean(v) for k,v in value.items() if k not in ('raw','source_tables','sources','raw_screen_rows','financial_requests','requests','cache_origin','local_file','financial_models')}
+            if 'source_tables' in value and value['source_tables']:result['data_source_url']=value['source_tables'][0].get('url')
+            return result
+        if isinstance(value,list):return [clean(v) for v in value]
+        return value
+    models=compact.pop('financial_models')
+    compact=clean(compact);compact['financial_models']=clean(models)
+    compact['context_note']='原始表格与完整正文保存在本地；模型视图去除重复原始行，保留筛选条件、主要历史数字、程序比率与原文入口。'
     return json.dumps(compact,ensure_ascii=False)
 
 
@@ -331,8 +351,9 @@ async def analyze(settings: Settings, packet: dict, progress: Callable | None = 
     save_json(folder/'packet.json',packet)
     model = client or TradingAgentsModel(settings)
     reports, calls = {}, []
+    evidence_review=None
     context = model_packet(packet)
-    fingerprint = hashlib.sha256((context+settings.model+settings.reasoning_effort+COMMON_PROMPT+repr(STAGES)+
+    fingerprint = hashlib.sha256(('selection-report-v2'+context+settings.model+settings.reasoning_effort+COMMON_PROMPT+repr(STAGES)+
         json.dumps(packet.get('upstream',{}),sort_keys=True)).encode()).hexdigest()
     checkpoint = folder/'analysis-progress.json'
     if checkpoint.is_file():
@@ -354,9 +375,12 @@ async def analyze(settings: Settings, packet: dict, progress: Callable | None = 
                     choice=json.loads(selected['text'].strip().removeprefix('```json').removesuffix('```'))
                     planned=[k for k in choice.get('stages',[]) if k in {x[0] for x in STAGES} and k!='review'][:3]
                 except (ValueError,TypeError): planned=[]
-                planned=list(dict.fromkeys(planned))+['review']
-            if not planned: planned=[x[0] for x in STAGES]
-            save_json(plan_path,{'stages':planned,'mode':'dynamic' if client is None else 'test_supplied_client'})
+            if planned or client is None:planned=list(dict.fromkeys(planned))+['review']
+        if not planned: planned=[x[0] for x in STAGES]
+        if packet.get('screening') and packet.get('universe'):
+            required=['fundamentals','technicals','events','bear','review']
+            planned=list(dict.fromkeys([x for x in required if x!='review']+[x for x in planned if x!='review']))+['review']
+        save_json(plan_path,{'stages':planned,'mode':'dynamic' if client is None else 'test_supplied_client'})
         from .upstream_adapter import guidance
         for key in planned:
             _,label,prompt=next(x for x in STAGES if x[0]==key)
@@ -365,6 +389,8 @@ async def analyze(settings: Settings, packet: dict, progress: Callable | None = 
             system = COMMON_PROMPT+'\n本阶段：'+prompt+'\n角色方法：'+guidance(key)
             if key in ('bull','bear'): system += '\n情景研究规范：\n'+scenario_prompt(settings.root,key)
             preceding = reports if key in ('bull','bear','review') else {}
+            if key=='review':
+                system+='\n这是最终交付：必须说明用户价格上限是否已逐一验证、为何入选、便宜是否合理、与同业比较、现金流与扣非盈利、主要反证、观察条件。股价低不是估值低。每个入围公司均有一节，引用实际数字及期间。结论可以少于入围数或全部否决。不得只复述评分或让用户自行再查。'
             result = await model.complete(system,context+'\n前序模型观点（必须回查证据）：\n'+json.dumps(preceding,ensure_ascii=False))
             audit = citation_check(result['text'],packet['evidence'])
             if not audit['has_citations'] or audit['unknown_ids']:
@@ -380,14 +406,21 @@ async def analyze(settings: Settings, packet: dict, progress: Callable | None = 
             reports[key] = result['text']
             calls.append({'stage':key,**{k:v for k,v in result.items() if k!='text'},'citation_audit':audit})
             save_json(checkpoint,{'fingerprint':fingerprint,'reports':reports,'calls':calls,'status':'running'})
+        if client is None and reports.get('review'):
+            from .joint_review import review_conclusion
+            if progress:progress('独立核验最终建议的数字、期间与引用')
+            reports['review'],evidence_review,review_usage=await review_conclusion(settings,packet,reports['review'])
+            calls.append({'stage':'evidence_review','usage':review_usage,'reasoning_effort':'low'})
     except Exception as exc:
         status = 'partial'
         error = {'code':getattr(exc,'code',type(exc).__name__),'message':str(exc) if isinstance(exc,DataError) else '研究服务失败，已保留完成的阶段与数据。'}
     finally:
         if client is None: await model.close()
+    if status=='completed' and not reports.get('review'):
+        status='partial';error={'code':'REVIEW_MISSING','message':'最终建议尚未形成，已保留研究阶段。'}
     missing = [x for x in packet['statuses'] if x['status']=='unavailable']
     result = {'run_id':packet['run_id'],'created_at':now(),'status':status,'error':error,
-              'model':settings.model,'reasoning_effort':settings.reasoning_effort,'reports':reports,'model_calls':calls,
+              'model':settings.model,'reasoning_effort':settings.reasoning_effort,'reports':reports,'model_calls':calls,'report_review':evidence_review,
               'data_calls':packet['data_calls'],'coverage':packet['statuses'],'missing_dimensions':missing,
               'document_requests':packet.get('document_requests',0),'official_index_requests':packet.get('official_index_requests',0),
               'quality_status':'incomplete_data' if missing else 'requires_source_review',
@@ -409,12 +442,35 @@ def render_report(packet: dict, result: dict) -> str:
 async def run_research(settings: Settings, universe: list[dict], cutoff: str, progress=None, topic='AI、机器人与前沿科技',
                        service=None, question='', user_context=None) -> dict:
     from .sector_screen import screen_sector, PROFILES
+    from .research_request import screening_constraints,normalize_topic
+    constraints=screening_constraints(question)
+    topic=normalize_topic(question,topic)
     service=service or DataService(settings)
     initial_calls=service.calls
     context={**(user_context or {}),'investment_profile':{'id':settings.investment_style,**PROFILES[settings.investment_style]}}
     screening=None; prefetched=None
+    # Resume a recently interrupted identical study from its recorded evidence.
+    # Completed studies are never substituted for a request for fresh research.
+    import time
+    directory=settings.root/'data/ashare/runs'
+    previous_files=sorted(directory.glob('*/result.json'),key=lambda p:p.stat().st_mtime,reverse=True)[:12]
+    for previous_file in previous_files:
+        if time.time()-previous_file.stat().st_mtime>1800:continue
+        try:
+            previous=json.loads(previous_file.read_text(encoding='utf-8'))
+            if previous.get('status')!='partial' or not previous.get('reports'):continue
+            packet=json.loads((previous_file.parent/'packet.json').read_text(encoding='utf-8'))
+            if packet.get('question')!=question or packet.get('topic')!=topic or packet.get('cutoff')!=cutoff:continue
+            if packet.get('screening',{}).get('constraints',{})!=constraints:continue
+            if packet.get('user_context',{}).get('investment_profile',{}).get('id')!=settings.investment_style:continue
+            if universe and {a['code'] for a in universe}!={a['code'] for a in packet.get('universe',[])}:continue
+        except (ValueError,OSError,KeyError,TypeError):continue
+        if progress:progress('从已保存的研究阶段继续，复核最终结论')
+        outcome=await analyze(settings,packet,progress)
+        outcome['resumed_from']=packet['run_id']
+        return outcome
     if not universe:
-        universe,prefetched,screening=await screen_sector(settings,service,topic,cutoff,progress)
+        universe,prefetched,screening=await screen_sector(settings,service,topic,cutoff,progress,constraints=constraints)
         if not universe:
             run_id=now()[:10]+'-'+uuid.uuid4().hex[:8]
             folder=settings.root/'data/ashare/runs'/run_id

@@ -18,6 +18,36 @@ def test_default_model_uses_official_alias_and_high_thinking():
         Settings(reasoning_effort="made-up-level")
 
 
+def test_malformed_system_proxy_cannot_break_model_connection(monkeypatch):
+    monkeypatch.setenv('HTTPS_PROXY','http://[invalid-proxy')
+    seen=[]
+    async def post(self,url,**kwargs):
+        seen.append(url)
+        return httpx.Response(200,json={'choices':[{'finish_reason':'stop','message':{'role':'assistant','content':'连接正常'}}]})
+    with patch('httpx.AsyncClient.post',post):
+        asyncio.run(DeepSeekClient(Settings(deepseek_key='synthetic-placeholder',deepseek_url=' https://api.deepseek.com/ ')).complete([],allow_tools=False))
+    assert seen==['https://api.deepseek.com/chat/completions']
+
+
+def test_connect_failure_retries_once_without_an_unbounded_loop():
+    attempts=[]
+    async def post(self,url,**kwargs):
+        attempts.append(url)
+        if len(attempts)==1:raise httpx.ConnectTimeout('synthetic connection timeout')
+        return httpx.Response(200,json={'choices':[{'finish_reason':'stop','message':{'content':'连接恢复'}}]})
+    with patch('httpx.AsyncClient.post',post):
+        message,_=asyncio.run(DeepSeekClient(Settings(deepseek_key='synthetic-placeholder')).complete([],allow_tools=False))
+    assert message['content']=='连接恢复' and len(attempts)==2
+
+
+@pytest.mark.parametrize('url',['api.deepseek.com','https://[broken','https://example.org/?token=synthetic-private','https://user:synthetic-private@example.org','https://exa mple.org'])
+def test_invalid_model_url_has_clear_redacted_error_before_request(url):
+    with patch('httpx.AsyncClient.post') as post,pytest.raises(DataError) as caught:
+        asyncio.run(DeepSeekClient(Settings(deepseek_key='synthetic-placeholder',deepseek_url=url)).complete([]))
+    assert caught.value.code=='DEEPSEEK_INVALID_URL' and 'synthetic-private' not in str(caught.value)
+    post.assert_not_called()
+
+
 def test_client_payload_enables_high_reasoning_for_tools_and_plain_requests():
     captured=[]
     async def post(self,url,**kwargs):

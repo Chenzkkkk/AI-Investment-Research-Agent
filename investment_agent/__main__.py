@@ -72,7 +72,7 @@ async def execute(args, settings: Settings) -> dict:
     if args.command == "choice-edb-search":
         if not settings.enable_choice:
             raise DataError("DISABLED", "Choice 未启用，不触发指标搜索。")
-        async with httpx.AsyncClient(timeout=25) as client:
+        async with httpx.AsyncClient(timeout=25,trust_env=False) as client:
             response = await client.get("https://mxapi.eastmoney.com/edb/indicator/search", params={"query": args.query})
         if response.status_code != 200 or response.json().get("code") != 200:
             raise DataError("EDB_SEARCH_FAILED", "官方宏观指标搜索失败。")
@@ -100,7 +100,7 @@ async def execute(args, settings: Settings) -> dict:
             if settings.enable_miaoxiang:
                 result["mcp_tools"] = await service.mx.list_tools()
             if settings.deepseek_key:
-                async with httpx.AsyncClient(timeout=25) as client:
+                async with httpx.AsyncClient(timeout=25,trust_env=False) as client:
                     response = await client.get(settings.deepseek_url + "/models", headers={"Authorization": "Bearer " + settings.deepseek_key})
                 result["deepseek_models_status"] = response.status_code
                 if response.status_code == 200:

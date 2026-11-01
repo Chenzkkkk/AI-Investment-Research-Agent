@@ -64,6 +64,24 @@ def test_graph_observes_failure_and_does_not_repeat_same_request(tmp_path):
     assert len(calls)==1 and len(result['trace'])==2 and '停止' in result['report']
 
 
+def test_failed_joint_research_is_tool_evidence_and_allows_answer(tmp_path):
+    class Client:
+        count=0
+        async def complete(self,messages,allow_tools=True):
+            self.count+=1
+            if self.count==1:
+                return {'role':'assistant','content':None,'tool_calls':[{'id':'joint-failure','type':'function','function':{'name':'joint_stock_research','arguments':'{"topic":"offline"}'}}]},{}
+            result=json.loads(messages[-1]['content'])['result']
+            assert result['ok'] is False and result['data'] is None
+            assert result['error']['code']=='SOURCE_OFFLINE'
+            return {'role':'assistant','content':'来源暂时不可用，保留已知限制与后续核查项。'},{}
+    agent=ResearchAgent(Settings(root=tmp_path),client=Client())
+    async def dispatch(name,args):raise DataError('SOURCE_OFFLINE','测试来源不可用')
+    agent.dispatch=dispatch
+    result=asyncio.run(run_graph(agent,[{'role':'user','content':'离线诊断'}]))
+    assert '后续核查' in result['report'] and len(result['trace'])==1
+
+
 def test_miaoxiang_quota_persists_across_tasks(tmp_path):
     settings=Settings(root=tmp_path,enable_miaoxiang=True)
     first=DataService(settings)

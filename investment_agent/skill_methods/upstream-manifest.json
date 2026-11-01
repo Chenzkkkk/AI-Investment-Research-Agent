@@ -1,0 +1,20 @@
+[
+  {
+    "skill": "market-sizing",
+    "upstream_skill": "market-research-reports",
+    "repository": "https://github.com/K-Dense-AI/scientific-agent-skills",
+    "commit": "92ace75ac21efe19a620434e0ca4e356081fe807",
+    "license": "MIT",
+    "mode": "adapted; see SKILL.md",
+    "upstream_sha256": "a66aaebeee5043e3adb85abbb2fd13bfd100a6f36f6a52679d646b0daf31c280"
+  },
+  {
+    "skill": "research-hypotheses",
+    "upstream_skill": "hypothesis-generation",
+    "repository": "https://github.com/K-Dense-AI/scientific-agent-skills",
+    "commit": "92ace75ac21efe19a620434e0ca4e356081fe807",
+    "license": "MIT",
+    "mode": "adapted; see SKILL.md",
+    "upstream_sha256": "fa5ceed1076b2b08111c9c6ecf14965c82d14538994709e939a7e519de63f61f"
+  }
+]

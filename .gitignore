@@ -6,6 +6,9 @@
 !/.env.example
 !/README.md
 !/requirements.txt
+!/requirements-web.txt
+!/web/
+!/start_agent_legacy.bat
 !/environment.yml
 !/start_agent.bat
 !/app.py
@@ -30,10 +33,13 @@
 **/storage_state*.json
 /examples/*
 !/examples/technology-research.json
+!/examples/technology-workflow.json
+!/examples/technology-intelligence.json
 /scripts/*
 !/scripts/public_worker.py
 !/scripts/skill_worker.py
 !/scripts/build_technology_demo.py
+!/scripts/validate_technology_workflow.py
 /docs/*
 !/docs/architecture.md
 !/docs/data-policy.md
@@ -43,3 +49,12 @@
 !/docs/intelligence-report.jpg
 !/docs/professional-workspace.md
 !/docs/upstream-reuse.md
+!/docs/preview-dark.jpg
+!/docs/technology-study.jpg
+!/docs/research-workspace.jpg
+!/docs/validation-20261101.md
+!/docs/runtime-skills.md
+!/docs/web-redesign.md
+/web/frontend/node_modules/
+/web/frontend/.taste-skill/
+/.streamlit/appearance.json

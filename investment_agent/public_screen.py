@@ -12,8 +12,9 @@ TECH_INDUSTRIES=['软件开发','计算机设备','半导体','通信设备','�
 
 def sector_condition(topic):
     """Explicit discovery proxies, not a claim that every issuer sells AI products."""
-    if any(x in topic.lower() for x in ('ai','人工智能','机器人','前沿科技')):
+    if any(x in topic.lower() for x in ('ai','人工智能','机器人','科技')):
         industries=TECH_INDUSTRIES
+        if topic=='科技':industries=list(dict.fromkeys([x for x in TECH_INDUSTRIES if x not in ('通用设备','电机')]+['消费电子','光学光电子','电子元件','电子化学品','其他电子','通信服务','仪器仪表']))
         if '机器人' in topic and not any(x in topic.lower() for x in ('ai','人工智能','前沿科技')):
             industries=['自动化设备','通用设备','电机']
         return '(PUBLISHNAME in ('+','.join('"'+x+'"' for x in industries)+'))'

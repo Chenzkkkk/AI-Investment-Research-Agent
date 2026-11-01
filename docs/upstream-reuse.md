@@ -22,3 +22,8 @@
 妙想允许本地已安装并审查的基础分析、筛选、技术和可比公司入口；财报点评和行业研究通过MCP等价能力适配，明确标注调用方式。远端凭证/额度不等于本地Skill已下载，失败会保留错误并回落公开数据。未复制供应商脚本及凭证。
 
 [上游许可声明](https://github.com/hsliuping/TradingAgents-CN/blob/v3.0/LICENSE)
+# 本轮新增运行时复用
+
+K-Dense Scientific Agent Skills 的 `market-research-reports` 与 `hypothesis-generation` 按 MIT 许可适配。固定提交 `92ace75ac21efe19a620434e0ca4e356081fe807`，保留原文、来源哈希、版权许可与修改说明。运行时只注册实际支持的输入和执行器，不宣称已集成上游全部能力。详见 [运行时技能](runtime-skills.md)。引用：Kassis et al. (2026), [Scientific Agent Skills](https://doi.org/10.48550/arXiv.2609.00065)。
+
+前端字体许可与生成素材说明见 [网页设计](web-redesign.md)。

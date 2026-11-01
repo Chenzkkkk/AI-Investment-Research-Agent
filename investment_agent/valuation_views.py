@@ -96,7 +96,8 @@ def render_valuations(items,key):
         frame=scenario_frame(item)
         if not frame.empty:
             fig=go.Figure(go.Bar(x=frame['情景'],y=frame['经营企业价值（亿元）'],marker_color=['#77b6df','#54d6c3','#dfbb75']))
-            fig.update_layout(template='plotly_dark',height=300,yaxis_title='经营企业价值 / 亿元',margin=dict(l=12,r=12,t=20,b=25))
+            from .visual_theme import dark_mode
+            fig.update_layout(template='plotly_dark' if dark_mode() else 'plotly_white',paper_bgcolor='rgba(0,0,0,0)',plot_bgcolor='rgba(0,0,0,0)',height=300,yaxis_title='经营企业价值 / 亿元',margin=dict(l=12,r=12,t=20,b=25))
             st.plotly_chart(fig,width='stretch',key=f'{key}-valuation-{i}',config={'displayModeBar':False})
         st.markdown(valuation_markdown(item))
         with st.expander('估值计算明细 · '+item['id']):

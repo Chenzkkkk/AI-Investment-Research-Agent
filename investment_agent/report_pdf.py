@@ -106,7 +106,7 @@ def chart(title, frame, kind, font):
         observations=[v for col in ('low','high') for v in frame[col] if number(v) is not None]
     else:
         frame=frame[frame['报告期'].str.endswith('12-31')].tail(5).reset_index(drop=True)
-        observations=[number(v)/1e8 for col in ('营业收入','经营现金流','归母净利润') for v in frame[col] if number(v) is not None]
+        observations=[number(v)/1e8 for col in ('收入','经营现金流','归母净利润') for v in frame[col] if number(v) is not None]
     if not observations or frame.empty: return None
     lo,hi=min(observations),max(observations)
     if kind!='candles': lo=min(0,lo); hi=max(0,hi)
@@ -127,7 +127,7 @@ def chart(title, frame, kind, font):
         for idx in sorted({0,len(frame)//2,len(frame)-1}):
             d.add(String(left+step*(idx+.5),20,str(frame.iloc[idx]['date'])[:10],fontName=font,fontSize=7,textAnchor='middle'))
     else:
-        cols=['营业收入','经营现金流','归母净利润']; palette=['#224b62','#08a8a0','#ba9044']
+        cols=['收入','经营现金流','归母净利润']; palette=['#224b62','#08a8a0','#ba9044']
         for idx,row in frame.iterrows():
             for j,col in enumerate(cols):
                 value=number(row[col])
@@ -181,7 +181,7 @@ def _build(result, root, visual_data):
         for item in data['valuations']: story.extend(markdown_flow(valuation_markdown(item),styles))
     if data.get('finances'):
         story.extend([PageBreak(),Paragraph('财务数据明细',styles['h1'])])
-        story.append(Paragraph('金额单位：亿元。完整年度与累计中期分别列示，不作年化；未取得的值保留为空。',styles['body']))
+        story.append(Paragraph('金额单位：亿元。完整年度与累计中期分别列示，不作年化；未取得的值保留为空。收入采用已取得的营业收入或营业总收入，逐行标明口径。',styles['body']))
         for item in data['finances']:
             story.append(Paragraph(escape(item['label']),styles['h2']))
             frame=financial_frame(item)
@@ -189,9 +189,9 @@ def _build(result, root, visual_data):
             # Bounded table blocks keep a company heading with useful rows instead
             # of pushing a whole multi-year table to the next page.
             for offset in range(0,len(records),12):
-                header='|报告期|营业收入|经营现金流|归母净利润|\n|---|---|---|---|\n'
+                header='|报告期|收入|收入口径|经营现金流|归母净利润|\n|---|---|---|---|---|\n'
                 for row in records[offset:offset+12]:
-                    values=[('未取得' if number(row[col]) is None else f'{number(row[col])/1e8:,.3f}') for col in ('营业收入','经营现金流','归母净利润')]
+                    values=[str(row['收入口径']) if col=='收入口径' else ('未取得' if number(row[col]) is None else f'{number(row[col])/1e8:,.3f}') for col in ('收入','收入口径','经营现金流','归母净利润')]
                     header+='|'+str(row['报告期'])+'|'+'|'.join(values)+'|\n'
                 story.extend(markdown_flow(header,styles))
     for model in data.get('models',[]):

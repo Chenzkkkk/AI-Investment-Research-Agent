@@ -13,11 +13,12 @@ def test_ui_renders_chat_and_report_without_network(tmp_path):
         app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run(timeout=20)
         assert not app.exception
         app.radio[0].set_value('研究对话').run(timeout=20)
-        assert len(app.chat_input) == 1 and len(app.toggle) == 4
+        assert len(app.chat_input) == 1 and len(app.toggle) == 5
         assert not next(x for x in app.toggle if x.label.startswith("Choice")).value  # Choice must default off.
         app.chat_input[0].set_value("测试查询").run(timeout=20)
         from investment_agent.chat_ui import jobs
         for future in list(jobs(str(tmp_path)).futures.values()): future.result(timeout=20)
         app.run(timeout=20)
         assert not app.exception
-        assert any("测试来源报告" in element.value for element in app.markdown)
+        assert any("本轮研究已保存" in element.value for element in app.success)
+        assert not any("测试来源报告" in element.value for element in app.markdown)

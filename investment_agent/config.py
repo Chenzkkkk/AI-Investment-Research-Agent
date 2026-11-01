@@ -23,6 +23,7 @@ class Settings:
     deepseek_url: str = "https://api.deepseek.com"
     enable_miaoxiang: bool = True
     enable_choice: bool = False
+    enable_ifind: bool = False
     enable_public: bool = True
     max_calls: int = 180
     max_rounds: int = 12
@@ -30,10 +31,12 @@ class Settings:
     max_results: int = 5
     account_context_key: str = ""
     investment_style: str = "value"
+    research_mode: str = "auto"
     research_pool_limit: int = 500
     research_top_n: int = 5
 
     def __post_init__(self):
+        self.deepseek_url = self.deepseek_url.strip().rstrip('/')
         # The official endpoint serves the 1017 snapshot through this canonical model ID.
         if self.model.lower() in {"deepseek-v4.1-flash-1017", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"}:
             self.model = DEEPSEEK_MODEL_ID
@@ -48,9 +51,10 @@ class Settings:
                    skills_key=os.getenv("MIAOXIANG_SKILLS_API_KEY", os.getenv("EM_API_KEY", "")).strip(),
                    model=os.getenv("DEEPSEEK_MODEL", DEEPSEEK_MODEL_ID).strip(),
                    reasoning_effort=os.getenv("DEEPSEEK_REASONING_EFFORT", "high").strip().lower(),
-                   deepseek_url=os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/"),
+                   deepseek_url=os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
                    enable_miaoxiang=flag("ENABLE_MIAOXIANG", True),
                    enable_choice=flag("ENABLE_CHOICE", False),
+                   enable_ifind=flag("ENABLE_IFIND", True),
                    enable_public=flag("ENABLE_PUBLIC_DATA", True),
                    max_calls=max(1, min(300, int(os.getenv("MAX_TOOL_CALLS_PER_REQUEST", "180")))),
                    max_rounds=max(2, min(12, int(os.getenv("MAX_MODEL_ROUNDS", "12")))),

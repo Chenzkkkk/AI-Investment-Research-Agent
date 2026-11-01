@@ -1,0 +1,38 @@
+{
+  "question": "算力产业观察：从交付到收入",
+  "report": "# 算力产业观察\n\n公司披露、未经独立验证：三季报显示，云计算业务营业收入同比增75%、环比增25%，但摘录未给收入绝对额；AI-ASIC服务器出货量同比增1.5倍，AI-GPU机柜出货量同比增70%，新一代AI机柜已开始出货（[三季报](https://static.cninfo.com.cn/finalpage/2026-10-30/1225639532.PDF)，公司披露）。这构成AI算力产品商业化已有出货和收入增长证据，但出货量不等于确认收入。网络设备收入同比增1.2倍，800G及以上交换机出货量同比增80%（同上）。半年报称数据中心高速网络收入同比增1倍，800G以上交换机及SuperNIC网卡出货量均同比增1.4倍，CPO全光交换机已样机交货（[半年报](https://static.cninfo.com.cn/finalpage/2026-08-12/1225468066.PDF)，公司披露）。竞争解释上，公司归因于AI算力需求、主要客户份额提升及云服务商业务表现，并称产品组合优化（三季报链接，公司披露），仍需独立验证。仍缺云计算收入绝对额、AI收入占比与毛利率、客户集中度、订单可见度、出货到收入确认时滞及CPO量产规模等信息。",
+  "created_at": "2026-11-01T16:22:24+08:00",
+  "research_type": "intelligence",
+  "model": "deepseek-flash",
+  "status": "completed",
+  "trace": [
+    {
+      "id": "S1",
+      "tool": "filing-business-evidence",
+      "result": {
+        "ok": true,
+        "source": "official_filings",
+        "data": {
+          "documents": [
+            {
+              "title": "工业富联:富士康工业互联网股份有限公司2026年第三季度报告",
+              "url": "https://static.cninfo.com.cn/finalpage/2026-10-30/1225639532.PDF",
+              "published_at": "2026-10-30T00:00:00+08:00"
+            },
+            {
+              "title": "工业富联:富士康工业互联网股份有限公司2026年半年度报告",
+              "url": "https://static.cninfo.com.cn/finalpage/2026-08-12/1225468066.PDF",
+              "published_at": "2026-08-12T00:00:00+08:00"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "research_coverage": {},
+  "public_charts": {
+    "candles": [],
+    "finances": [],
+    "warnings": []
+  }
+}
