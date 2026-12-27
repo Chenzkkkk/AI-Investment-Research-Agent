@@ -132,6 +132,34 @@ def test_budget_cache_and_disabled_cache(tmp_path):
     assert d.error["code"] == "DISABLED"
 
 
+def test_cache_lock_preserves_provider_result_and_recovers(tmp_path, monkeypatch):
+    from investment_agent import service as module
+
+    connect = module.duckdb.connect
+    busy = True
+
+    def connect_with_conflict(*args, **kwargs):
+        if busy:
+            raise module.duckdb.IOException("IO Error: File is already open in another process")
+        return connect(*args, **kwargs)
+
+    monkeypatch.setattr(module.duckdb, "connect", connect_with_conflict)
+    monkeypatch.setattr(module, "CACHE_RETRY_DELAYS", ())
+    service = DataService(settings(tmp_path, enable_public=True))
+
+    async def read():
+        return Result(source="public_fixture", data={"close": 10.0})
+
+    args = {"code": "600887.SH"}
+    result = asyncio.run(service.fetch("public", args, read))
+    assert result.ok and not result.cached
+    assert not service.errors
+    busy = False
+    assert asyncio.run(service.fetch("public", args, read)).ok
+    assert asyncio.run(service.fetch("public", args, read)).cached
+    assert service.calls == 2
+
+
 def test_failed_request_is_not_repeated_in_one_research(tmp_path):
     service = DataService(settings(tmp_path))
     calls = []

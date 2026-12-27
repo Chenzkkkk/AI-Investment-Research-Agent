@@ -58,3 +58,17 @@
 /web/frontend/node_modules/
 /web/frontend/.taste-skill/
 /.streamlit/appearance.json
+!/requirements-lock.txt
+!/pytest.ini
+!/scripts/resolve_agent_python.bat
+!/scripts/verify_delivery.py
+!/docs/kronos.md
+!/docs/workbench-20261228.png
+!/docs/validation-20261228.md
+**/API key.txt
+**/.pytest_cache/
+**/.ruff_cache/
+**/.work/
+**/.venv/
+**/node_modules/
+**/workspace-session.json

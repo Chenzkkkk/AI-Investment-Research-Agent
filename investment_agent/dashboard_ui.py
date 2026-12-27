@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from .report_data import saved_reports
 from .dashboard_charts import (research_rows,load_bars,candle_figure,normalized_prices,
     performance_figure,factor_figure,financial_figure,risk_figure,finite)
 from .report_presentation import RUN_PATTERN,load_packet,review_text
@@ -23,22 +24,6 @@ def plot(fig,key):
 def fmt(value,suffix='',digits=2):
     number=finite(value)
     return '—' if number is None else f'{number:,.{digits}f}{suffix}'
-
-
-def saved_reports(root):
-    """Only local, well-formed run directories; never load credentials or external paths."""
-    records=[]
-    for path in (root/'data/ashare/runs').glob('*/result.json'):
-        if not re.fullmatch(RUN_PATTERN,path.parent.name): continue
-        try:
-            packet=load_packet(root,path.parent.name)
-            result=json.loads(path.read_text(encoding='utf-8'))
-            if not packet or not result.get('reports'): continue
-            records.append({'run_id':path.parent.name,'topic':packet['topic'],'cutoff':packet['cutoff'],
-                'status':result['status'],'created_at':result.get('created_at',''),'modified':path.stat().st_mtime})
-        except (OSError,ValueError,KeyError): continue
-    # Prefer latest research cutoff, then completed runs, then revision time.
-    return sorted(records,key=lambda r:(r['cutoff'],r['status']=='completed',r['modified']),reverse=True)
 
 
 def render_visuals(packet,root,key='dashboard'):

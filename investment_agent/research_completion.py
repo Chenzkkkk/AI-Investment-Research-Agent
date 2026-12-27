@@ -2,7 +2,11 @@
 import re
 from .common import failed
 
-LABELS={'financial_model':'读取三表并运行财务质量和估值模型','load_history':'获取历史行情',
+LABELS={'stock_data':'个股行情与公司数据','calculate_series':'计算区间涨跌与回撤',
+ 'ifind_research':'iFinD 资料','research_news':'核查资讯与公告','joint_stock_research':'多视角联合研究',
+ 'read_joint_research':'调阅历史研究','screen_stocks':'股票筛选','compare_data':'对照不同来源',
+ 'quant_catalog':'查看量化快照','backtest_strategy':'策略回测','analyze_factors':'计算量价因子',
+ 'financial_model':'读取三表并运行财务质量和估值模型','load_history':'获取历史行情',
  'research_perspective':'复核反面证据与判断失效条件','research_coverage':'检查研究覆盖',
  'read_public_source':'读取公开原文','search_intelligence':'检索已采集情报','get_intelligence_event':'核对事件原始材料',
  'get_topic_brief':'汇集主题资料','professional_method':'读取专业研究方法','professional_catalog':'选择适用研究方法'}
@@ -15,6 +19,11 @@ def same_company_arguments(args,company):
     # A six-digit ticker and its exchange-qualified form identify the same stock.
     # Keep the previously resolved issuer label and cache key.
     return {**args,'code':company['code'],'name':company['name']}
+
+
+def is_financial_step(entry):
+    return entry.get('tool') == 'financial_model' or (
+        entry.get('tool') == 'execute_professional_skill' and entry.get('arguments', {}).get('name') == 'financial-quality')
 
 
 def financial_payload(entry):
@@ -60,7 +69,7 @@ async def required_valuation(agent,company,progress):
     if progress:progress('正在构建有明确依据的估值假设并运行每股情景')
     args={'code':company['code'],'name':company['name']}
     try:
-        from .agent import TOOLS,DeepSeekClient
+        from .agent import TOOLS
         schema=next(t['function']['parameters'] for t in TOOLS if t['function']['name']=='financial_model')
         messages=[{'role':'system','content':
             '你是估值研究节点。先做适用性审查，再基于给定历史披露提出有依据且清楚标注为假设的滚动现金流情景。公式由程序执行，不心算每股价。'
@@ -75,7 +84,7 @@ async def required_valuation(agent,company,progress):
             '股权桥接必须使用传入财报事实，不在参数中重造债务股数。本节点固定采用不含投资与存款收益的经营现金流；valuation_date由程序取当前日期，cashflow_excludes_nonoperating由程序记为true，不能更改这两项方法约定。\nSchema:'+json.dumps(schema,ensure_ascii=False)},
             {'role':'user','content':json.dumps({'question':agent.question,'today':__import__('investment_agent.common',fromlist=['now']).now()[:10],
                 'financial_evidence':model_view(payload),'calibration':valuation_calibration(payload),'method':method('valuation')['instructions']},ensure_ascii=False,default=str)}]
-        structured=isinstance(agent.client,DeepSeekClient)
+        structured=getattr(agent.client,"supports_tools",False)
         kwargs={'output_cap':10000,'allowed_tools':['financial_model']} if structured else {}
         msg,usage=await agent.client.complete(messages,allow_tools=structured,**kwargs)
         calls=msg.get('tool_calls') or []

@@ -33,7 +33,7 @@ def symbol(value: str) -> str:
 def safe(value: Any, secrets: tuple[str, ...] = ()) -> Any:
     if isinstance(value, dict):
         return {str(k): safe(v, secrets) for k, v in value.items()
-                if not re.search(r"api.?key|password|userinfo|authorization|access.?token", str(k), re.I)}
+                if not re.search(r"api.?key|password|userinfo|authorization|access.?token|^reasoning_content$|^encrypted_content$", str(k), re.I)}
     if isinstance(value, (list, tuple)):
         return [safe(x, secrets) for x in value]
     if isinstance(value, str):

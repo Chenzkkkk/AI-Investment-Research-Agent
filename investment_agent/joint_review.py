@@ -5,7 +5,7 @@ from .report_review import apply_review,review_blocks
 
 
 async def review_conclusion(settings,packet,text,client=None):
-    from .agent import DeepSeekClient
+    from .agent import model_client
     from .ashare_research import model_packet,citation_check
     context=json.loads(model_packet(packet))
     evidence=context['evidence']
@@ -13,7 +13,7 @@ async def review_conclusion(settings,packet,text,client=None):
     allowed=[t['id'] for t in trace if t['result']['ok']]
     context['coverage_gaps']=[{'id':e['id'],'status':e.get('status'),'subject':e.get('subject')} for e in evidence if e['id'] not in allowed]
     context['evidence']=[e for e in evidence if e['id'] in allowed]
-    client=client or DeepSeekClient(settings)
+    client=client or model_client(settings)
     output=[];reviews=[];usage={}
     for block in review_blocks(text):
         validation_error=None

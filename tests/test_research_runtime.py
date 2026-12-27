@@ -21,6 +21,17 @@ def test_concurrent_claim_and_conversations(tmp_path):
     assert len(store.messages(cid))==2
 
 
+def test_research_store_commits_and_closes_connection(tmp_path):
+    import sqlite3
+
+    store = ResearchStore(tmp_path)
+    with store.connect() as db:
+        db.execute("INSERT INTO settings VALUES (?, ?)", ("test", "true"))
+    assert store.setting("test") is True
+    with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
+        db.execute("SELECT 1")
+
+
 def test_coverage_cannot_be_satisfied_by_method_notes():
     coverage=CoverageChecklist()
     with pytest.raises(DataError): coverage.update([{'factor':'financial','status':'checked','claim':'ok','evidence_ids':[]}],[])

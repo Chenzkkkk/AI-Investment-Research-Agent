@@ -57,7 +57,7 @@ with st.sidebar:
         st.button('返回研究对话',on_click=return_chat,use_container_width=True)
     st.divider()
     with st.expander('研究设置'):
-        st.caption('交互研究的 DeepSeek 调用次数和累计 Token 仅作统计，不设模型预算。可随时停止研究；单次响应仍受服务接口的长度限制。')
+        st.caption('研究对话采用标准预算，每项最多 16 次模型调用。恢复会沿用已消耗的预算。')
         settings.enable_miaoxiang = st.toggle("妙想 Skills 与 MCP", value=False)
         st.caption('默认使用公开数据；妙想可作为增强来源。')
         settings.enable_public = st.toggle("公开数据补充", value=settings.enable_public)
@@ -74,7 +74,7 @@ with st.sidebar:
             key="deepseek_reasoning_effort",
             help="作用于接下来发起的研究。默认high，max通常需要更长时间。")
     with st.expander('运行状态'):
-        st.write("DeepSeek：" + ("凭证已配置" if settings.deepseek_key else "待配置"))
+        st.write(settings.provider + "：" + ("凭证已配置" if settings.configured else "待配置"))
         st.write("模型：" + (DEEPSEEK_MODEL_LABEL if settings.model == "deepseek-flash" else settings.model))
         st.caption("API模型："+settings.model+" · 思考已启用 · 推理强度："+settings.reasoning_effort)
         st.write("妙想：" + ("凭证已配置" if settings.mcp_key and settings.skills_key else "待配置"))

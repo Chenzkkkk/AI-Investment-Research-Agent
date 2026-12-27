@@ -17,18 +17,40 @@ from .miaoxiang import MiaoxiangProvider
 from .public import PublicDataProvider
 
 CACHE_LOCK = threading.RLock()
+CACHE_RETRY_DELAYS = (0.02, 0.05, 0.10, 0.20)
 
 
 class Cache:
     def __init__(self, path):
         self.path = str(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        with CACHE_LOCK, duckdb.connect(self.path) as db:
-            db.execute("CREATE TABLE IF NOT EXISTS cache (k VARCHAR PRIMARY KEY, expires DOUBLE, value VARCHAR)")
+        self._initialized = False
+        self._execute()
+
+    def _execute(self, sql=None, params=None, *, read=False):
+        for delay in (*CACHE_RETRY_DELAYS, None):
+            try:
+                with CACHE_LOCK, duckdb.connect(self.path) as db:
+                    if not self._initialized:
+                        db.execute("CREATE TABLE IF NOT EXISTS cache (k VARCHAR PRIMARY KEY, expires DOUBLE, value VARCHAR)")
+                        self._initialized = True
+                    if sql is not None:
+                        cursor = db.execute(sql, params)
+                        if read:
+                            return cursor.fetchone()
+                return None
+            except duckdb.IOException as exc:
+                message = str(exc).lower()
+                if not any(marker in message for marker in ("file is already open", "could not set lock on file")):
+                    raise
+                if delay is None:
+                    # Other processes may hold the cache lock. Provider calls can
+                    # still succeed, and the next cache operation can try again.
+                    return None
+                time.sleep(delay)
 
     def get(self, key: str) -> Result | None:
-        with CACHE_LOCK, duckdb.connect(self.path) as db:
-            row = db.execute("SELECT value FROM cache WHERE k=? AND expires>?", [key, time.time()]).fetchone()
+        row = self._execute("SELECT value FROM cache WHERE k=? AND expires>?", [key, time.time()], read=True)
         if row:
             result = Result(**json.loads(row[0]))
             result.cached = True
@@ -36,9 +58,8 @@ class Cache:
         return None
 
     def put(self, key: str, result: Result, ttl: int) -> None:
-        with CACHE_LOCK, duckdb.connect(self.path) as db:
-            db.execute("INSERT OR REPLACE INTO cache VALUES (?,?,?)", [key, time.time() + ttl,
-                json.dumps(result.dict(), ensure_ascii=False, default=str, allow_nan=False)])
+        self._execute("INSERT OR REPLACE INTO cache VALUES (?,?,?)", [key, time.time() + ttl,
+            json.dumps(result.dict(), ensure_ascii=False, default=str, allow_nan=False)])
 
 
 class DataService:
@@ -100,7 +121,7 @@ class DataService:
         self.calls += 1
         try:
             result = await action()
-            result.data = safe(result.data, (self.settings.mcp_key, self.settings.skills_key, self.settings.deepseek_key))
+            result.data = safe(result.data, self.settings.secrets)
             self.cache.put(key, result, ttl)
             self.results.append(result)
             return result
@@ -230,10 +251,10 @@ def screening_query(plan: dict) -> tuple[str, list[int]]:
     return text, years
 
 
-def completed_session_candidate() -> str:
-    current = datetime.now(TZ)
+def completed_session_candidate(*, cutoff_hour=15, current=None) -> str:
+    current = current or datetime.now(TZ)
     day = current.date()
-    if (current.hour, current.minute) < (15, 0):
+    if current.hour < cutoff_hour:
         day -= timedelta(days=1)
     while day.weekday() >= 5:
         day -= timedelta(days=1)

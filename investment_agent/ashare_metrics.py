@@ -175,7 +175,50 @@ def technical_metrics(frame: pd.DataFrame, cutoff: str, adjustment: str = 'raw')
     return result
 
 
-RECONCILIATION_VERSION = 3
+RECONCILIATION_VERSION = 4
+SUMMARY_FIELDS = (
+    ('revenue', '营业收入'),
+    ('profit_parent', '归属于上市公司股东的净利润'),
+    ('operating_cashflow', '经营活动产生的现金流量净额'),
+)
+CNY_SCALE = {'元': 1, '千元': 1000, '万元': 10000, '亿元': 100000000}
+UNIT_PATTERN = r'亿元|万元|千元|元'
+
+
+def reconcile_q3(text, latest, period):
+    start = text.find('主要会计数据', 200)
+    section = text[start:start+4500] if start >= 0 else ''
+    section = re.split(r'非经常性损益项目和金额|本报告期末\s+上年度末', section, maxsplit=1)[0]
+    first_row = re.search(r'^[ \t]*营\s*业\s*收\s*入', section, re.M)
+    header = section[:first_row.start()] if first_row else ''
+    columns = re.sub(r'\s+', '', header)
+    if not re.search(r'本报告期本报告期比上年同期增减.*?年初至报告期末年初至报告期末比上年同期增减', columns):
+        return {'status': 'quarterly_columns_unverified', 'checks': []}
+    units = re.findall(r'单位\s*[:：]\s*(' + UNIT_PATTERN + r')', header)
+    table_unit = units[-1] if units else None
+    num = r'[+\-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?'
+    optional_number = r'(?:' + num + r'%?|不适用|[-—–]+)'
+    checks = []
+    for field, label in SUMMARY_FIELDS:
+        flexible = r'\s*'.join(map(re.escape, label))
+        pattern = (r'^[ \t]*' + flexible + r'\s*(?:[（(](' + UNIT_PATTERN + r')[）)])?[ \t]+'
+                   + optional_number + r'[ \t]+' + optional_number
+                   + r'[ \t]+(' + num + r')[ \t]+(' + optional_number + r')[ \t]*(?=\r?$)')
+        match = re.search(pattern, section, re.M)
+        if not match or not (row_unit := match[1] or table_unit):
+            continue
+        current = float(match[2].replace(',', '')) * CNY_SCALE[row_unit]
+        yoy = float(match[3].rstrip('%').replace(',', '')) if re.fullmatch(num + r'%?', match[3]) else None
+        vendor = latest.get('values', {}).get(field)
+        error = abs(vendor-current)/max(abs(current), 1) if vendor is not None else None
+        checks.append({'field': field, 'current_cny': current, 'previous_same_period_cny': None,
+                       'yoy_pct': yoy, 'yoy_basis': 'official_disclosure' if yoy is not None else None,
+                       'vendor_cny': vendor, 'relative_difference': error,
+                       'status': 'missing_vendor' if error is None else 'consistent_with_rounding' if error <= .001 else 'conflict',
+                       'source_line': match[0], 'source_unit': row_unit, 'unit_scale': CNY_SCALE[row_unit]})
+    return {'status': 'checked' if checks else 'table_unparsed', 'period': period, 'checks': checks,
+            'parser_version': RECONCILIATION_VERSION, 'source_unit': table_unit, 'period_basis': 'year_to_date',
+            'limits': '仅核对三季报摘要的年初至期末累计数。同比采用原文披露值，未由四舍五入的同比反推上年金额。'}
 
 
 def reconcile_report(text: str, metrics: dict, period: str) -> dict:
@@ -183,6 +226,9 @@ def reconcile_report(text: str, metrics: dict, period: str) -> dict:
     name, code = metrics['name'], metrics['symbol'][:6]
     if name not in text[:2500] or not re.search(r'(?<!\d)'+code+r'(?!\d)',text[:10000]) or period[:4] not in text[:800]:
         return {'status':'identity_unverified','checks':[]}
+    latest=next((x for x in metrics['periods'] if x['period']==period),{})
+    if period.endswith('-09-30') and re.search(period[:4]+r'\s*年\s*第?三季度报告', text[:800]):
+        return reconcile_q3(text, latest, period)
     supported=(period.endswith('-06-30') and '半年度报告' in text[:800]) or (
         period.endswith('-12-31') and '年度报告' in text[:800] and '半年度报告' not in text[:800])
     if not supported:
@@ -201,10 +247,8 @@ def reconcile_report(text: str, metrics: dict, period: str) -> dict:
     scale={'元':1,'万元':10000,'亿元':100000000}.get(table_unit,1)
     if re.search(r'调整前\s+调整后',section[:1800]):
         return {'status':'restatement_requires_review','checks':[]}
-    latest=next((x for x in metrics['periods'] if x['period']==period),{})
     checks=[]
-    for field,label in [('revenue','营业收入'),('profit_parent','归属于上市公司股东的净利润'),
-                        ('operating_cashflow','经营活动产生的现金流量净额')]:
+    for field,label in SUMMARY_FIELDS:
         flexible=r'\s*'.join(map(re.escape,label))
         numeric=r'(-?\d[\d,]*\.\d+)'
         pattern=flexible+r'\s*(?:[（(](亿元|万元|元)[）)])?\s+'+numeric+r'\s+'+numeric
@@ -229,4 +273,4 @@ def reconcile_report(text: str, metrics: dict, period: str) -> dict:
             'prior_period_restated':restated,
             'comparability_note':'报告包含同一控制下合并及追溯调整；同比不能直接解释为内生增长。' if restated else '',
             'cashflow_to_parent_profit':cash/profit if cash is not None and profit is not None and profit>0 else None,
-            'limits':'只核对半年报摘要三项指标，未审计整份财报；同比使用原文同期间精确值。负基数不输出同比百分比。'}
+            'limits':'只核对报告摘要三项指标；同比使用原文同期间精确值。负基数不输出同比百分比。'}

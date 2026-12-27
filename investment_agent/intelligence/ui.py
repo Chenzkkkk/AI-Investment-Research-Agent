@@ -156,7 +156,7 @@ def run_panel(settings,store):
           ('来源',sum(r['status'].startswith('已接通') for r in rows),f"候选与失败均单列 / 共 {len(rows)}",'radar')])
     with st.form('intel-settings'):
         enabled=st.toggle('启用本机后台采集',cfg['enabled'])
-        model=st.toggle('自动整理新事件（使用现有 DeepSeek）',cfg['model_enabled'])
+        model=st.toggle('自动整理新事件（使用情报模型）',cfg['model_enabled'])
         effort=st.selectbox('后台推理强度',['low','high','max'],index=['low','high','max'].index(cfg['reasoning_effort']))
         cols=st.columns(3)
         count=cols[0].number_input('每日最多分析事件',0,200,cfg['daily_events'])

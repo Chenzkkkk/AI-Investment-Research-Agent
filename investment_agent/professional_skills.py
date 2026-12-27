@@ -210,6 +210,9 @@ async def execute(agent, name, inputs):
         dataset_id=snapshot['data']['id']
         data={'snapshot':snapshot,'factors':QuantLab(agent.settings.root).analyze(dataset_id),
               'instruction':'K线按原快照日期和复权展示。'}
+        if agent.settings.enable_kronos:
+            from .kronos import optional_evidence
+            data['kronos']=await optional_evidence(agent.service,dataset_id,inputs['code'])
         sources=collect_sources(snapshot)
     elif spec.kind=='workflow':
         from .intelligence.service import IntelligenceService

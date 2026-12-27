@@ -25,7 +25,8 @@ def export_controls(result, root, key='report', visual_data=None):
                 with st.spinner('正在排版正文、图表与来源…'):
                     pdf=build_pdf(result,root,visual_data=visual_data)
                     directory=Path(root)/'data/reports/exports'; directory.mkdir(parents=True,exist_ok=True)
-                    (directory/(fingerprint+'.pdf')).write_bytes(pdf)
+                    # Keep the file below the Windows MAX_PATH limit even in a long user profile.
+                    (directory/(fingerprint[:24]+'.pdf')).write_bytes(pdf)
                     st.session_state[cache_key]=pdf
             except Exception as exc:
                 st.error('PDF 生成失败，已保存的报告仍可阅读。错误类型：'+type(exc).__name__)

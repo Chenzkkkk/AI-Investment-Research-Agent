@@ -14,9 +14,15 @@ class PublicDataProvider:
     async def request(self, code: str, kind: str = "quote", start: str = "", end: str = "", codes=None) -> Result:
         if not self.settings.enable_public:
             raise DataError("DISABLED", "公开数据源已关闭。")
-        if kind not in {"quote", "history", "fundamentals", "research_metadata"}:
+        if kind not in {"quote", "history", "fundamentals", "research_metadata", "trade_calendar"}:
             raise DataError("UNSUPPORTED", "公开数据适配器支持行情、日线与估值。")
         public_error=None
+        if kind == "quote":
+            from .market import public_quote
+            try:
+                return await public_quote(code)
+            except DataError as exc:
+                public_error = exc.code
         if kind=='history':
             try:
                 return await self.eastmoney_history(code,start,end)
@@ -64,7 +70,7 @@ class PublicDataProvider:
         params={'secid':('1.' if code.endswith('.SH') else '0.')+code[:6],
             'fields1':'f1,f2,f3,f4,f5,f6','fields2':'f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61',
             'klt':'101','fqt':'0','beg':start.replace('-',''),'end':end.replace('-',''),'lmt':'400'}
-        async with httpx.AsyncClient(timeout=20,trust_env=False) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(9,connect=5),trust_env=True) as client:
             response=await client.get('https://push2his.eastmoney.com/api/qt/stock/kline/get',params=params)
             response.raise_for_status(); data=response.json().get('data') or {}
         if data.get('code')!=code[:6] or not data.get('klines'):
@@ -88,7 +94,7 @@ class PublicDataProvider:
         code=symbol(code)
         if code.endswith('.BJ'): raise DataError('PUBLIC_MARKET','腾讯备用适配器未核实北交所成交量口径。')
         ticker=code[-2:].lower()+code[:6]
-        async with httpx.AsyncClient(timeout=20,trust_env=False) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(9,connect=5),trust_env=True) as client:
             response=await client.get('https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get',
                 params={'param':f'{ticker},day,{start},{end},400,'})
             response.raise_for_status(); data=(response.json().get('data') or {}).get(ticker) or {}

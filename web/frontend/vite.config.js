@@ -1,2 +1,4 @@
-import {defineConfig} from 'vite';
-export default defineConfig({server:{port:5173,proxy:{'/api':'http://127.0.0.1:8503'}},build:{rollupOptions:{output:{manualChunks:{charts:['recharts'],markdown:['react-markdown','remark-gfm']}}}}});
+import { defineConfig } from 'vite'
+export default defineConfig({
+  server: { port: 5173, proxy: { '/api': 'http://127.0.0.1:8501' } },
+})

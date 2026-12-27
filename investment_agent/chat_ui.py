@@ -2,7 +2,8 @@
 import json
 import streamlit as st
 from .visual_theme import hero
-from .research_jobs import ResearchJobs
+from .common import DataError,safe
+from .research_jobs import ResearchJobs, resume_job
 from .sector_screen import PROFILES
 
 
@@ -49,11 +50,13 @@ def render(settings):
     if mode!='intelligence':
         with st.expander('我的投资约束（可选）'):
             horizon=st.text_input('投资期限',value=constraints.get('horizon',''))
-            risk=st.selectbox('风险承受',['未提供','较低','中等','较高'],index=['未提供','较低','中等','较高'].index(constraints.get('risk','未提供')))
+            risk=st.selectbox('风险承受',['未提供','较低','中等','较高'],index=['未提供','较低','中等','较高'].index(constraints.get('risk') if constraints.get('risk') in ['较低','中等','较高'] else '未提供'))
             liquidity=st.text_input('流动性需要与已有持仓',value=constraints.get('liquidity',''),help='仅保存在本机；发起研究时作为用户约束传给已配置模型。')
             constraints={'horizon':horizon,'risk':risk,'liquidity':liquidity}
     profile={'style':settings.investment_style,'mode':mode,'constraints':constraints,'reasoning_effort':settings.reasoning_effort}
-    if store.setting('investment_profile')!=profile: store.set_setting('investment_profile',profile)
+    from .research_jobs import SOURCES
+    profile.update(model=settings.model, sources={key:getattr(settings,field) for key,field in SOURCES.items()})
+    profile=safe(profile,settings.secrets)
 
     with st.container(key='research-columns'):
         main,aside=st.columns([7,3]) if show_evidence else (st.container(),None)
@@ -95,7 +98,11 @@ def render(settings):
                 elif current['status'] in ('failed','interrupted','cancelled','partial'):
                     st.warning('部分完成：可在剩余预算内继续已保存的证据与报告。' if current['status']=='partial' else current['progress'])
                     if st.button('从已保存进度继续',key='resume-'+task['id']):
-                        store.resume(task['id']); runner.start(task['id'],settings); st.rerun()
+                        try:
+                            resume_job(runner,settings,task['id'])
+                            st.rerun()
+                        except DataError as exc:
+                            st.warning(str(exc))
             task_status()
     if aside is not None:
         with aside:
@@ -115,4 +122,7 @@ def render(settings):
         st.info('来自前沿情报：'+st.session_state.intel_transfer)
         if st.button('研究这条消息',disabled=active): question=st.session_state.pop('intel_transfer')
     if question:
-        tid=store.create_task(cid,question,profile); runner.start(tid,settings); st.rerun()
+        store.set_setting('investment_profile',profile)
+        tid=store.create_task(cid,safe(question,settings.secrets),profile)
+        runner.start(tid,settings)
+        st.rerun()

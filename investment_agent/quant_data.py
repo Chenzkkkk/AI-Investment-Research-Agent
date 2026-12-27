@@ -48,7 +48,7 @@ def normalize(frame: pd.DataFrame) -> pd.DataFrame:
             if re.fullmatch(r"(?:sh|sz|bj)\.\d{6}", str(x), re.I) else str(x)))
     except (ValueError, TypeError):
         raise DataError("OHLCV_DATE", "日期/证券代码格式无效。") from None
-    if (frame.date > date.today().isoformat()).any() or frame.duplicated(["date", "symbol"]).any():
+    if (frame.date > now()[:10]).any() or frame.duplicated(["date", "symbol"]).any():
         raise DataError("OHLCV_KEYS", "历史数据包含未来日期或重复日期与证券键。")
     if (pd.to_datetime(frame.date).dt.dayofweek >= 5).any():
         raise DataError("OHLCV_CALENDAR", "A股日线含周末日期，需检查交易日期。")
@@ -194,12 +194,21 @@ class DatasetStore:
 
 
 async def collect_history(service, codes: list[str], start: str, end: str, source="auto") -> dict:
-    from .common import Result
+    from .market import daily_windows
+    from .service import completed_session_candidate
     import asyncio
     codes = list(dict.fromkeys(symbol(c) for c in codes))
-    begin, finish = date.fromisoformat(start), date.fromisoformat(end)
-    if not 1 <= len(codes) <= 5 or begin > finish or (finish - begin).days > 365 or finish > date.today():
+    try:
+        begin, finish = date.fromisoformat(start), date.fromisoformat(end)
+    except (TypeError, ValueError):
+        raise DataError("HISTORY_RANGE", "日线日期请使用 YYYY-MM-DD。") from None
+    if not 1 <= len(codes) <= 5 or begin > finish or (finish - begin).days > 365 or finish.isoformat() > now()[:10]:
         raise DataError("HISTORY_RANGE", "最多5只股票、365个日历日，不能查询未来。")
+    requested_end = finish.isoformat()
+    # Use the same final-bar time as normalize(), even for an intraday request.
+    start, end = begin.isoformat(), min(requested_end, completed_session_candidate(cutoff_hour=16))
+    if start > end:
+        raise DataError("OHLCV_OPEN_BAR", "区间尚无完整日线。北京时间 16 时前不使用当日日线。")
     if source not in {"auto", "public", "miaoxiang", "choice"}: raise DataError("INVALID_SOURCE", "未知来源。")
     sources = [source] if source != "auto" else [s for s in ["choice", "public", "miaoxiang"] if service.enabled(s)]
     frames, provenance, failures = [], [], []
@@ -220,8 +229,14 @@ async def collect_history(service, codes: list[str], start: str, end: str, sourc
             r = await service.fetch(selected, args, action, ttl=86400)
             try:
                 if not r.ok: raise DataError("SOURCE_FAILED", str(r.error))
+                if r.symbol and symbol(r.symbol) != code:
+                    raise DataError("HISTORY_SYMBOL", "来源标的与请求不符。")
+                if r.metadata.get("adjustment", "raw") != "raw":
+                    raise DataError("HISTORY_ADJUSTMENT", "非不复权数据，无法用于原始价格快照。")
                 frame = normalize(pd.DataFrame(extract_rows(r.data, code)))
-                frame = frame[(frame.date >= start) & (frame.date <= end) & (frame.symbol == code)]
+                if set(frame.symbol) != {code}:
+                    raise DataError("HISTORY_SYMBOL", "单股日线含其他证券，拒绝混用。")
+                frame = frame[(frame.date >= start) & (frame.date <= end)]
                 if len(frame) < 2: raise DataError("SHORT_HISTORY", "返回不足两个交易日。")
                 frames.append(frame)
                 provenance.append({"symbol": code, "source": r.source, "fetched_at": r.fetched_at,
@@ -238,5 +253,12 @@ async def collect_history(service, codes: list[str], start: str, end: str, sourc
             joined=joined.drop(columns=[col])
             failures.append({"column":col,"message":"来源间标志覆盖不完整，整体缺省并保留严格成交限制。"})
     manifest = DatasetStore(service.settings.root).save(joined, source="+".join(sorted({x["source"] for x in provenance})),
-        adjustment="raw", provenance={"requests": provenance, "failures": failures, "requested_start": start, "requested_end": end})
-    return {"ok": True, "source": "historical_snapshot", "data_time": manifest["end"], "data": manifest}
+        adjustment="raw", provenance={"requests": provenance, "failures": failures, "requested_start": start, "requested_end": requested_end, "effective_end": end})
+    # Only expose summaries calculated from the same validated rows written to disk.
+    observations = {}
+    for ticker, frame in joined.groupby("symbol"):
+        rows = frame.sort_values("date").to_dict("records")
+        observations[ticker] = {"as_of":rows[-1]["date"], "close":float(rows[-1]["close"]),
+                                "windows":daily_windows(rows)}
+    return {"ok": True, "source": "historical_snapshot", "data_time": manifest["end"], "data": manifest,
+            "price_summary": observations, "basis": "不复权，单位元/股。窗口取最后 N 条可得日线，以实际条数为准。首尾收盘价涨跌和收盘最大回撤均用百分数，回撤显示为非正值。未计分红、税费或滑点。"}

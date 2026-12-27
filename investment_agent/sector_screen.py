@@ -104,8 +104,14 @@ async def public_financials(service,assets,cutoff,history_days=800):
                     for row in result.data.get('data',[]):
                         if row.get('SECURITY_CODE') not in codes: continue
                         end=str(row.get(period_key,''))[:10]; published=str(row.get('NOTICE_DATE',''))[:10]
-                        if not re.fullmatch(r'\d{4}-\d{2}-\d{2}',end) or not published or max(end,published)>cutoff: continue
-                        code=symbol(row.get('SECUCODE') or row['SECURITY_CODE'])
+                        try:
+                            end = date.fromisoformat(end).isoformat()
+                            published = date.fromisoformat(published).isoformat()
+                            code = symbol(row.get('SECUCODE') or row['SECURITY_CODE'])
+                        except (ValueError, TypeError, DataError):
+                            continue
+                        if not end <= published <= cutoff or code[:6]!=row['SECURITY_CODE']:
+                            continue
                         output.setdefault(code,[]).append({'report':report,'period':end,'published_at':published,
                                                           'row':row,'url':result.metadata.get('url')})
                     if page>=result.data.get('pages',1): break
@@ -115,10 +121,33 @@ def normalize_financials(records,asset,cutoff):
     grouped={}
     # Merge only vintages available by cutoff, oldest first so newer disclosure wins.
     for record in sorted(records,key=lambda r:r.get('published_at','')):
-        if not record.get('published_at') or record['published_at']>cutoff or record['period']>cutoff: continue
-        end=record['period']; record_values={MAP[k]:v for k,v in record['row'].items() if k in MAP and number(v) is not None}
-        group=grouped.setdefault(end,{'values':{},'sources':[],'published_at':record['published_at']})
-        group['values'].update(record_values)
+        try:
+            end = date.fromisoformat(record['period']).isoformat()
+            published = date.fromisoformat(record.get('published_at')).isoformat()
+        except (TypeError, ValueError, KeyError):
+            continue
+        if not end <= published <= cutoff or end[5:] not in ('03-31','06-30','09-30','12-31'):
+            continue
+        if record['row'].get('SECURITY_CODE', asset['code'][:6]) != asset['code'][:6]:
+            continue
+        if record['row'].get('SECUCODE') and symbol(record['row']['SECUCODE']) != asset['code']:
+            continue
+        group=grouped.setdefault(end,{'values':{},'sources':[],'published_at':published,'dates':{},'conflicts':set()})
+        for field, raw in record['row'].items():
+            if field not in MAP:
+                continue
+            key=MAP[field]
+            value=number(raw)
+            if value is None or not math.isfinite(value):
+                continue
+            if group['dates'].get(key)==published:
+                if group['values'].get(key) != value:
+                    group['values'].pop(key,None)
+                    group['conflicts'].add(key)
+                continue
+            group['dates'][key]=published
+            group['values'][key]=value
+            group['conflicts'].discard(key)
         group['sources'].append({'report':record['report'],'published_at':record['published_at'],'url':record['url']})
         group['published_at']=max(group['published_at'],record['published_at'])
     payload=[]
@@ -129,8 +158,9 @@ def normalize_financials(records,asset,cutoff):
     data=financial_metrics(payload,asset['code'],asset['name'],cutoff)
     for period in data['periods']:
         group=grouped[period['period']]
-        period.update(published_at=group['published_at'],source_tables=group['sources'],publication_date_source='东方财富公开财报表',
+        period.update(published_at=group['published_at'],source_tables=group['sources'],conflicts=sorted(group['conflicts']),publication_date_source='东方财富公开财报表',
                       publication_date_verified=False)
+        data['conflicts'].extend({'period':period['period'],'field':k} for k in period['conflicts'])
     data['limits'][0]='披露日来自东方财富公开财报结构化记录，已按截止日过滤；并非交易所逐项核验或历史版本数据库。'
     return data
 

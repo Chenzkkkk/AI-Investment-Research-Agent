@@ -1,3 +1,4 @@
-# Independent presentation service; the investment Agent remains unchanged.
+# Local web API and research workspace.
 fastapi>=0.115,<1
+pydantic>=2.7,<3
 uvicorn>=0.30,<1

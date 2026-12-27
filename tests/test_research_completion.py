@@ -37,6 +37,45 @@ def test_failed_or_empty_research_is_not_counted_as_completed():
     assert c.items['valuation']['status']=='not_run'
 
 
+@pytest.mark.parametrize("financial_available", [False, True])
+def test_deep_research_preserves_incomplete_status(tmp_path, monkeypatch, financial_available):
+    from investment_agent import research_runtime
+    from investment_agent.agent import ResearchAgent
+    from investment_agent.config import Settings
+
+    async def graph(agent, *_args):
+        agent.trace = [
+            {"id": "S1", "tool": "financial_model", "arguments": {"code": "601138.SH", "name": "工业富联"},
+             "result": {"ok": False, "error": {"code": "SOURCE_UNAVAILABLE"}}},
+            {"id": "S2", "tool": "load_history", "arguments": {},
+             "result": {"ok": True, "source": "historical_snapshot", "data": {"end": "2025-10-31"}}},
+        ]
+        if financial_available:
+            agent.trace[0]["result"] = {
+                "ok": True, "source": "public_statements",
+                "data": {"analysis": {"rows": [{"period": "2025-12-31"}]}},
+            }
+        return {"report": "本轮已有历史行情。", "usage": []}
+
+    async def review(_agent, report, _state):
+        if financial_available:
+            raise DataError("MODEL_BUDGET", "证据审阅超出测试预算。")
+        return report, {}
+
+    monkeypatch.setattr(research_runtime, "run_graph", graph)
+    monkeypatch.setattr(research_runtime, "review_report", review)
+    agent = ResearchAgent(Settings(root=tmp_path), client=object())
+    result = asyncio.run(agent.ask("请对工业富联 601138.SH 做单股深度研究，核对财报和技术。"))
+    assert result["status"] == "partial"
+    if financial_available:
+        assert result["execution_gate"]["passed"]
+        assert result["review_status"] == "incomplete_MODEL_BUDGET"
+        assert result["report"].startswith("证据审阅未完成")
+    else:
+        assert result["execution_gate"]["incomplete"] == ["财务质量与现金流"]
+        assert result["report"].startswith("本轮研究尚未完成")
+
+
 def test_original_article_link_and_multi_source_readable_route(tmp_path):
     result={'report_file':str(tmp_path/('a'*32+'.md')),'report':'结论[S1]\n\n---\n数据证据\n\n- [S1] search_intelligence; 缓存 False','trace':[
         {'id':'S1','tool':'get_intelligence_event','result':{'ok':True,'source':'local_intelligence','data':{'articles':[{'title':'公司正式发布','url':'https://example.org/news/product'}]}}}]}
@@ -232,3 +271,14 @@ def test_bridge_tables_end_before_assumption_paragraphs():
         if token.type=='table_open':in_table=True
         if token.type=='table_close':in_table=False
         if token.type=='inline' and '桥接假设依据' in token.content:assert not in_table
+
+
+def test_valuation_date_fences_even_with_a_real_evidence_id():
+    dcf={"scenarios":{"基准":{"enterprise_value":180}}}
+    quote={"price":10,"as_of":"2026-10-23","evidence_id":"S2"}
+    for day in ("2026-10-16","2026-10-26","invalid"):
+        v=bridge_scenarios(dcf,packet(),policy(),dict(quote,as_of=day))
+        assert v["rows"][0]["margin_of_safety"] is None
+    with pytest.raises(DataError) as exc:
+        bridge_scenarios(dcf,dict(packet(),published_at="2026-10-26"),policy(),quote)
+    assert exc.value.code=="VALUATION_DISCLOSURE"

@@ -1,1 +1,1 @@
-"""Local DeepSeek investment research agent. No trading capabilities."""
+"""Local investment research agent. No trading capabilities."""

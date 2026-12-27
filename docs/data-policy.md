@@ -1,7 +1,24 @@
-# Data boundaries
+# 数据、权限与隐私
 
-Research questions, reports, account snapshots, databases, model logs and credentials live under ignored local paths. The application does not upload them to GitHub. The public example is a separately generated, reviewed technology study; it contains bounded derived metrics, links and selected price observations, not a personal history export.
+知衡设计为本机单用户应用。两个服务仅监听 `127.0.0.1`。请勿将端口直接映射到公网，公开部署还需要用户认证、隔离存储和访问控制。
 
-Only source files and explicitly reviewed examples should be committed. Do not use `git add -f` on ignored files. Never publish `.env`, official SDK activation files, vendor packages, personal account exports, database backups or raw article/PDF archives. Public market information remains subject to its publisher's terms; public availability does not imply unrestricted redistribution.
+## 哪些信息会离开电脑
 
-The default web server binds to 127.0.0.1. This is a local, single-user application, not a multi-tenant hosted service. Before deploying publicly, add authentication, per-user storage isolation, request limits and server-side secrets management. GitHub publication alone does not publish the local website or its data.
+- **查看行情时**，后端向公开数据源查询股票或指数代码及日期范围。显示自选列表时会批量请求相应代码。「每分钟刷新报价」默认关闭，只有用户开启且页面可见时才更新。停用 `ENABLE_PUBLIC_DATA` 可关闭工作台公开取数，已有缓存可能仍可查看。
+- **点击财报与公告时**，后端向东方财富和巨潮资讯网查询相应发行人的公开表格和公告入口。查看列表不调用模型。打开外部原文链接会访问发布方网站。
+- **点击检测权限时**，后端向 OpenAI 获取当前项目可见的模型列表，不提交研究问题。
+- **提交研究时**，所选模型服务会收到问题、相关对话摘要、必要的工具证据和用户主动带入的约束。追问可以包含前文摘要。选择不同提供方时请先确认相关资料适合发给该提供方。需要隔离上下文时新建研究。数据接口也会收到完成调查所需的代码、关键词或日期。
+- **整理情报时**，已有的情报采集和摘要功能根据各自配置访问公开资料和模型。后台提供方使用独立设置。
+- **与 Codex 协作时**，复制按钮只写入系统剪贴板，不会自动发消息。复盘笔记默认只留在本机。有意选择「带入研究草稿」后，实际提交的文字会发送给模型。
+
+## 本机存储
+
+个人数据保存在项目的 `data/` 下，包括 `research-workspace.sqlite` 中的会话、任务、用量、自选和复盘。报告和证据可包含私密信息，应像账户资料一样管理。浏览器本地保存主题和研究设置。数据库和文本文件未额外加密，备份时应限制访问并先停止服务。
+
+OpenAI 接口使用 `store=false`。这项设置本身不能承诺所有服务端日志都不存在，数据留存按所使用服务的条款和项目设置执行。密钥由后端读取，应用不会将其作为页面配置返回。请勿将密钥放入日记、研究问题或提交记录。
+
+## 发布边界
+
+发布前检查 Git 待提交清单。不得提交 `.env`、`API key.txt`、登录凭据、数据目录、账号导出、私人报告、日志、厂商 SDK、原始付费资料和缓存。截图应使用独立空白数据库，检查画面和文件元数据。公开样本仅供演示，数据的使用与转载须遵守提供方条款。
+
+真实账户与模拟组合分离。账户摘要需在相应入口单独授权，模拟记录不代表券商成交。本项目没有实盘委托或资金划转接口。

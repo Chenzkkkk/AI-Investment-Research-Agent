@@ -27,15 +27,17 @@ def fetch(args: dict) -> dict:
     if login.error_code != "0":
         raise RuntimeError("BaoStock login unavailable")
     try:
-        if args["kind"] == "research_metadata":
+        if args["kind"] in ("research_metadata", "trade_calendar"):
             def records(result):
                 if result.error_code != "0": raise RuntimeError("BaoStock metadata unavailable")
                 rows=[]
                 while result.next(): rows.append(dict(zip(result.fields,result.get_row_data())))
                 return rows
+            calendar=records(bs.query_trade_dates(start_date=begin.isoformat(),end_date=finish.isoformat()))
+            if args["kind"] == "trade_calendar":
+                return {"ok": True, "source": "public_baostock", "data": {"calendar": calendar}}
             codes=args.get("codes") or [code]
             if not 1<=len(codes)<=5: raise ValueError("Metadata limited to five assets")
-            calendar=records(bs.query_trade_dates(start_date=begin.isoformat(),end_date=finish.isoformat()))
             industries,dividends,errors,requests=[],[],[],1
             for asset in codes:
                 bscode=asset[-2:].lower()+"."+asset[:6]

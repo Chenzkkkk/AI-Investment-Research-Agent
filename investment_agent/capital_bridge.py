@@ -156,6 +156,12 @@ def bridge_scenarios(dcf,packet,policy,quote=None):
     except (KeyError,TypeError,ValueError): raise DataError('VALUATION_DATE','须明确情景估值日期；未来一年现金流由该日开始，不把历史营收期当估值时点。')
     if valuation_date<date.fromisoformat(packet['period']) or valuation_date>date.fromisoformat(now()[:10]):
         raise DataError('VALUATION_DATE','估值日期不能早于资产负债表日或晚于今天。')
+    if packet.get("published_at") and str(packet["published_at"])[:10] > valuation_date.isoformat():
+        raise DataError("VALUATION_DISCLOSURE", "该份财报在估值日尚未披露，不能用于当日估值。")
+    try:
+        age = (valuation_date - date.fromisoformat(quote["as_of"])).days
+    except (KeyError, TypeError, ValueError):
+        age = None
     for k in required[:-1]:
         v=policy[k]
         if not isinstance(v,(int,float)) or isinstance(v,bool) or not __import__('math').isfinite(v) or v<0:raise DataError('BRIDGE_POLICY','假设必须为非负有限数。')
@@ -179,14 +185,15 @@ def bridge_scenarios(dcf,packet,policy,quote=None):
         equity=ev-adjustments['debt']+adjustments['excess_cash']+other_assets-adjustments['minority_value']-policy['additional_claims']
         per_share=equity/shares
         price=(quote or {}).get('price')
-        valid_price=isinstance(price,(int,float)) and not isinstance(price,bool) and __import__('math').isfinite(price) and price>0 and bool((quote or {}).get('as_of')) and bool((quote or {}).get('evidence_id'))
+        valid_price=isinstance(price,(int,float)) and not isinstance(price,bool) and __import__('math').isfinite(price) and price>0 and age is not None and 0 <= age <= 7 and bool((quote or {}).get('evidence_id'))
         rows.append({'scenario':label,'enterprise_value':ev,'equity_value':equity,'value_per_share':per_share,
           'margin_of_safety':1-price/per_share if valid_price and per_share>0 else None,
           'entry_price_at_required_margin':per_share*(1-policy['margin_required']) if per_share>0 else None})
     return {'status':'conditional_scenarios','rows':rows,'adjustments':adjustments,'policy':policy,'quote':quote,
       'deposit_items':[{**f[k],'key':k} for k in deposits],
       'valuation_date':valuation_date.isoformat(),'balance_date':packet['period'],'share_date':packet['period'],'sources':[v['url'] for v in f.values()],
-      'limits':['每股数值是显式假设下的参考区间，不是保证兑现的目标价。',
+      'limits':['仅用估值日或此前七个自然日内有证据编号的价格计算安全边际。更早、未来或日期不明的报价仅留档。',
+          '每股数值是显式假设下的参考区间，不是保证兑现的目标价。',
         '采用披露期末总股数，不将加权平均EPS股数代替总股数；期后注销、增发和期权变化单列复核。',
         '只加回已列明且不在经营现金流中的存单；其他金融资产和股权投资未估值，不自动按总资产加回。',
         '包含租赁债务；FCFF应采用与租赁融资一致的现金流口径，不能同时重复扣除租金和租赁融资。',

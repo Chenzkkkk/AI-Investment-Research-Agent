@@ -39,7 +39,7 @@ def statement_analysis(financials):
             'equity_multiplier':leverage,'dupont_roe':dupont,'cash_conversion':ratio(cfo,net),
             'cash_after_capex':cfo-capex if cfo is not None and capex is not None else None,
             'debt_to_assets':ratio(v.get('liabilities'),v.get('assets')),
-            'sources':p.get('source_tables',[]),
+            'sources':p.get('source_tables',[]),'conflicts':p.get('conflicts',[]),
             'missing_for_dupont':[name for name,x in [('利润总额',profit),('所得税费用',tax),('营业收入',v.get('revenue')),('期初期末平均资产',avg_assets),('期初期末平均权益',avg_equity)] if value(x) is None],
             'limits':['ROE为合并净利润/期初期末平均合并权益，不等于公告归母加权ROE。',
                 '中期比率为年初至报告期末累计口径，未年化。',
@@ -167,7 +167,8 @@ async def research_financials(settings,code,name,assumptions=None,service=None):
                 source={'url':doc['url'],'report':'official_pdf_partial_extraction'}
                 if old:
                     for key,v in values.items():
-                        if old['values'].get(key) is None: old['values'][key]=v
+                        if key not in old.get('conflicts',[]) and old['values'].get(key) is None: old['values'][key]=v
+                    old['published_at']=max(old.get('published_at') or '',doc.get('published_at') or '')
                     old.setdefault('source_tables',[]).append(source)
                 else: financials['periods'].append({'period':period,'values':values,'published_at':doc.get('published_at'),'source_tables':[source]})
     financials['periods'].sort(key=lambda p:p['period'],reverse=True)
@@ -189,12 +190,14 @@ async def research_financials(settings,code,name,assumptions=None,service=None):
                     old=next((p for p in financials['periods'] if p['period']==parsed['period']),None)
                     if old:
                         for key,value_ in parsed['values'].items():
+                            if key in old.get('conflicts',[]): continue
                             if old['values'].get(key) is None: old['values'][key]=value_
                             elif abs(old['values'][key]-value_)>max(1,abs(value_)*.001):
                                 parsed['conflicts'].append(key)
                                 old.setdefault('conflicts',[]).append(key)
                                 old.setdefault('conflicting_values',{})[key]={'structured':old['values'][key],'pdf':value_}
                                 old['values'][key]=None
+                        old['published_at']=max(old.get('published_at') or '',parsed.get('published_at') or '')
                         old.setdefault('source_tables',[]).extend(parsed['source_tables'])
                     elif parsed['values']: financials['periods'].append(parsed)
                 except Exception as exc:

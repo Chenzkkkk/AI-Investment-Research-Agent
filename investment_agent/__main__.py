@@ -35,8 +35,21 @@ async def execute(args, settings: Settings) -> dict:
         methods = {"catalog":lab.catalog,"factors":lab.analyze,"backtest":lab.backtest,"portfolio":lab.portfolio,
             "plan":lab.rebalance_plan,"daily":lab.daily,"predict":lab.predict,"review":lab.evaluate,"create":lab.book.create,"trade":lab.paper_trade}
         return methods[args.operation](**options)
+    if args.command == "company":
+        from .company_snapshot import company_snapshot
+        return await company_snapshot(settings,args.code)
+    if args.command == "brief":
+        from .market import public_brief
+        return await public_brief(settings, args.code)
     if args.command == "ask":
-        return await ResearchAgent(settings).ask(args.question)
+        from .research_jobs import task_settings
+        profile = {"model": args.model, "budget": args.budget, "reasoning_effort": args.effort or settings.reasoning_effort}
+        if args.public_only:
+            profile["sources"] = {"ifind": False, "miaoxiang": False, "choice": False}
+        configured = task_settings(settings, profile)
+        if not configured.configured:
+            raise DataError("MISSING_KEY", "所选研究模型未配置凭证。")
+        return await ResearchAgent(configured).ask(args.question)
     if args.command == "quote":
         return (await DataService(settings).stock(args.code, source=args.source)).dict()
     if args.command == "skill":
@@ -88,7 +101,7 @@ async def execute(args, settings: Settings) -> dict:
         result = {"python": sys.executable, "model": settings.model,
                   "thinking_enabled": True, "reasoning_effort": settings.reasoning_effort,
                   "max_output_tokens": settings.max_output_tokens,
-                  "credentials": {"deepseek_present": bool(settings.deepseek_key), "mcp_present": bool(settings.mcp_key),
+                  "provider": settings.provider, "credentials": {"openai_present": bool(settings.openai_key), "deepseek_present": bool(settings.deepseek_key), "mcp_present": bool(settings.mcp_key),
                                   "skills_present": bool(settings.skills_key)},
                   "sources": {"miaoxiang": settings.enable_miaoxiang, "choice": settings.enable_choice,
                               "public": settings.enable_public},
@@ -99,6 +112,9 @@ async def execute(args, settings: Settings) -> dict:
             service = DataService(settings)
             if settings.enable_miaoxiang:
                 result["mcp_tools"] = await service.mx.list_tools()
+            if settings.openai_key:
+                from .openai_client import check_models
+                result["openai_models"] = await check_models(settings)
             if settings.deepseek_key:
                 async with httpx.AsyncClient(timeout=25,trust_env=False) as client:
                     response = await client.get(settings.deepseek_url + "/models", headers={"Authorization": "Bearer " + settings.deepseek_key})
@@ -111,7 +127,7 @@ async def execute(args, settings: Settings) -> dict:
 
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description="本地 DeepSeek A股投资研究 Agent")
+    parser = argparse.ArgumentParser(description="知衡本地 A 股投资研究 Agent")
     commands = parser.add_subparsers(dest="command", required=True)
     enriched=commands.add_parser("enrich",help="补齐真实日历、分红检查和时点正确的行业映射，不使用Choice")
     enriched.add_argument("dataset_id")
@@ -130,8 +146,16 @@ def main() -> None:
     imported.add_argument("--source",required=True)
     imported.add_argument("--adjustment",choices=["raw","forward","backward"],required=True)
     imported.add_argument("--synthetic",action="store_true")
-    ask = commands.add_parser("ask")
+    company = commands.add_parser("company",help="查看公开财报、上年同期和近期公告原文入口，不调用模型")
+    company.add_argument("code")
+    brief = commands.add_parser("brief", help="仅查询一只股票的公开报价、日线和风险指标，不读取账户或调用模型")
+    brief.add_argument("code")
+    ask = commands.add_parser("ask", help="调用所选模型发起研究并归档")
     ask.add_argument("question")
+    ask.add_argument("--model", help="使用完整模型 ID")
+    ask.add_argument("--budget", choices=["quick","standard","deep"], default="standard")
+    ask.add_argument("--effort", choices=["low","high","max"])
+    ask.add_argument("--public-only",action="store_true",help="关闭本次专业数据接口，沿用公开数据开关")
     quote = commands.add_parser("quote")
     quote.add_argument("code")
     quote.add_argument("--source", choices=["auto", "miaoxiang", "choice", "public"], default="auto")

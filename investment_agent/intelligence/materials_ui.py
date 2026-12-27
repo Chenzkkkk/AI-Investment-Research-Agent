@@ -43,7 +43,7 @@ def article_detail(settings,store,aid):
     st.markdown('## '+a['title'])
     st.caption(a['source_name']+' · '+a['tier']+' · '+(a['published'] or '发布时间未核实'))
     st.link_button('打开原始来源 ↗',a['url'],width='stretch')
-    st.caption('单篇中文整理由已配置的 DeepSeek 完成（low），每次最多一次模型请求、16384 输出 token；独立于自动精选的每日预算，按实际模型用量计费。重复阅读不调用模型。')
+    st.caption('单篇中文整理由已配置的情报模型完成（low），每次最多一次模型请求、16384 输出 token；独立于自动精选的每日预算，按实际模型用量计费。重复阅读不调用模型。')
     brief_controls(store,a,'detail-'+aid,True)
     if a['event_analysis']:
         with st.expander('关联事件的已有中文简报（可能汇总多篇材料）'):
